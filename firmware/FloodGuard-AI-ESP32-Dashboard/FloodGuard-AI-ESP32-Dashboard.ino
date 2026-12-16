@@ -26,12 +26,18 @@
 //   ELECTRODES (after wiring the tank electrodes):
 //     level is estimated between electrode steps and corrected at
 //     every electrode crossing; rate is measured from crossing times.
+// OLED (optional): 0.96" SSD1306 I2C, SDA=GPIO21 SCL=GPIO22,
+//   VCC->3V3 GND->GND. Auto-detected (0x3C/0x3D); absent = skipped.
+// Pump (optional): GPIO23 PWM *signal only* -> transistor/MOSFET/
+//   relay driver, pump on separate 5V supply + flyback diode.
+//   NEVER power the pump from GPIO23. Default OFF at boot.
 // Safety overrides: 10 cm electrode wet = DANGER; impossible electrode
 // pattern = FAULT and barrier fails safe (closed).
 // Thresholds/formulas are demo values for the 30x20 cm scale model,
 // 10 cm critical level. Not a certified safety system.
 
 #include <WiFi.h>
+#include <Wire.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include <HTTPClient.h>
@@ -52,6 +58,9 @@
 const int RED_PIN = 18;
 const int GREEN_PIN = 19;
 const int COMMON_PIN = 14;
+const int OLED_SDA_PIN = 21;
+const int OLED_SCL_PIN = 22;
+const int PUMP_PIN = 23;
 const int LEVEL_PINS[5] = {32, 33, 25, 26, 27};
 const float LEVEL_CM[5] = {2, 4, 6, 8, 10};
 const float CRITICAL_CM = 10.0;
@@ -87,6 +96,14 @@ float peakCm = 3.0;
 unsigned long dangerMillis = 0;
 int lastUploadCode = 0;              // HTTP code of last Supabase upload
 unsigned long lastUploadMs = 0;
+// --- OLED + pump state ---
+bool oledPresent = false;
+uint8_t oledAddr = 0;
+unsigned long lastOledMs = 0;
+String pumpMode = "off";             // off | on | auto (follow rain)
+int pumpManualSpeed = 60;            // % for manual ON
+float pumpSpeedActual = 0;           // % actually driven (smoothed)
+bool pumpCutoff = false;             // overflow/fault safety cutoff
 
 // --- Electrode state ---
 bool acceptedWet[5] = {false, false, false, false, false};
@@ -263,6 +280,7 @@ void tick() {
 
   updateAutoSensors(dt);
   computeSimulation();
+  updatePump(dt);
 
   if (!electrodeMode) {
     levelCm += simRateCmMin * (dt * demoSpeed) / 60.0;
@@ -354,6 +372,12 @@ String statusJson() {
   j += "\"flowSlider\":" + String(flowSliderLMin, 3) + ",";
   j += "\"flowOverride\":" + String(flowOverride ? "true" : "false") + ",";
   j += "\"barrier\":\"" + String(barrierClosed ? "CLOSED" : "OPEN") + "\",";
+  j += "\"pumpMode\":\"" + pumpMode + "\",";
+  j += "\"pumpSpeed\":" + String((int)roundf(pumpSpeedActual)) + ",";
+  j += "\"pumpManualSpeed\":" + String(pumpManualSpeed) + ",";
+  j += "\"pumpCutoff\":" + String(pumpCutoff ? "true" : "false") + ",";
+  j += "\"oledPresent\":" + String(oledPresent ? "true" : "false") + ",";
+  j += "\"oledAddr\":\"" + String(oledPresent ? (oledAddr == 0x3C ? "0x3C" : "0x3D") : "") + "\",";
   j += "\"override\":\"" + barrierOverride + "\",";
   j += "\"risk\":" + String(riskScore()) + ",";
   j += "\"peak\":" + String(peakCm, 1) + ",";
@@ -373,6 +397,173 @@ String statusJson() {
   }
   j += "]}";
   return j;
+}
+
+
+// ===== OLED SSD1306 raw I2C driver (no external libraries) =====
+// 5x7 font, 50 glyphs (A-Z 0-9 and punctuation), 250 bytes.
+static const char OLED_FONT_CHARS[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:%-+/><=()_!";
+static const uint8_t OLED_FONT[][5] PROGMEM = {
+  {0x00,0x00,0x00,0x00,0x00}, // ' '
+  {0x7E,0x09,0x09,0x09,0x7E}, // 'A'
+  {0x7F,0x49,0x49,0x49,0x36}, // 'B'
+  {0x3E,0x41,0x41,0x41,0x41}, // 'C'
+  {0x7F,0x41,0x41,0x41,0x3E}, // 'D'
+  {0x7F,0x49,0x49,0x49,0x41}, // 'E'
+  {0x7F,0x09,0x09,0x09,0x01}, // 'F'
+  {0x3E,0x41,0x41,0x49,0x79}, // 'G'
+  {0x7F,0x08,0x08,0x08,0x7F}, // 'H'
+  {0x41,0x41,0x7F,0x41,0x41}, // 'I'
+  {0x21,0x41,0x41,0x41,0x3F}, // 'J'
+  {0x7F,0x08,0x14,0x22,0x41}, // 'K'
+  {0x7F,0x40,0x40,0x40,0x40}, // 'L'
+  {0x7F,0x02,0x0C,0x02,0x7F}, // 'M'
+  {0x7F,0x02,0x04,0x08,0x7F}, // 'N'
+  {0x3E,0x41,0x41,0x41,0x3E}, // 'O'
+  {0x7F,0x09,0x09,0x09,0x06}, // 'P'
+  {0x3E,0x41,0x51,0x21,0x5E}, // 'Q'
+  {0x7F,0x09,0x19,0x29,0x46}, // 'R'
+  {0x46,0x49,0x49,0x49,0x31}, // 'S'
+  {0x01,0x01,0x7F,0x01,0x01}, // 'T'
+  {0x3F,0x40,0x40,0x40,0x3F}, // 'U'
+  {0x1F,0x20,0x40,0x20,0x1F}, // 'V'
+  {0x7F,0x20,0x18,0x20,0x7F}, // 'W'
+  {0x41,0x22,0x1C,0x22,0x41}, // 'X'
+  {0x03,0x04,0x78,0x04,0x03}, // 'Y'
+  {0x61,0x51,0x49,0x45,0x43}, // 'Z'
+  {0x3E,0x49,0x45,0x43,0x3E}, // '0'
+  {0x44,0x42,0x7F,0x40,0x40}, // '1'
+  {0x42,0x61,0x51,0x49,0x46}, // '2'
+  {0x21,0x41,0x45,0x4B,0x31}, // '3'
+  {0x18,0x14,0x12,0x7F,0x10}, // '4'
+  {0x27,0x45,0x45,0x45,0x39}, // '5'
+  {0x3E,0x49,0x49,0x49,0x30}, // '6'
+  {0x01,0x01,0x79,0x05,0x03}, // '7'
+  {0x36,0x49,0x49,0x49,0x36}, // '8'
+  {0x06,0x49,0x49,0x49,0x3E}, // '9'
+  {0x00,0x60,0x60,0x00,0x00}, // '.'
+  {0x00,0x36,0x36,0x00,0x00}, // ':'
+  {0x63,0x13,0x28,0x66,0x41}, // '%'
+  {0x08,0x08,0x08,0x08,0x08}, // '-'
+  {0x08,0x08,0x3E,0x08,0x08}, // '+'
+  {0x60,0x10,0x08,0x06,0x01}, // '/'
+  {0x41,0x22,0x14,0x08,0x00}, // '>'
+  {0x00,0x08,0x14,0x22,0x41}, // '<'
+  {0x14,0x14,0x14,0x14,0x14}, // '='
+  {0x00,0x1C,0x22,0x41,0x00}, // '('
+  {0x00,0x41,0x22,0x1C,0x00}, // ')'
+  {0x40,0x40,0x40,0x40,0x40}, // '_'
+  {0x00,0x00,0x5F,0x00,0x00}, // '!'
+};
+static uint8_t oledFb[1024];  // 128x64 framebuffer, page-major
+
+bool oledCmd(uint8_t c) {
+  Wire.beginTransmission(oledAddr);
+  Wire.write(0x00); Wire.write(c);
+  return Wire.endTransmission() == 0;
+}
+bool oledInit() {
+  Wire.begin(OLED_SDA_PIN, OLED_SCL_PIN);
+  Wire.setClock(400000);
+  Wire.setTimeOut(50);  // never hang the dashboard on a missing OLED
+  const uint8_t addrs[2] = {0x3C, 0x3D};
+  for (int i = 0; i < 2; i++) {
+    Wire.beginTransmission(addrs[i]);
+    if (Wire.endTransmission() == 0) { oledAddr = addrs[i]; break; }
+  }
+  if (!oledAddr) { oledPresent = false; return false; }
+  const uint8_t init[] = {0xAE,0xD5,0x80,0xA8,0x3F,0xD3,0x00,0x40,
+    0x8D,0x14,0x20,0x00,0xA1,0xC8,0xDA,0x12,0x81,0xCF,0xD9,0xF1,
+    0xDB,0x40,0xA4,0xA6,0xAF};
+  for (uint8_t c : init) if (!oledCmd(c)) { oledPresent = false; return false; }
+  oledPresent = true;
+  Serial.print("OLED SSD1306 detected at 0x");
+  Serial.println(oledAddr, HEX);
+  return true;
+}
+void oledPixel(int x, int y, bool on) {
+  if (x < 0 || x > 127 || y < 0 || y > 63) return;
+  uint8_t &b = oledFb[(y / 8) * 128 + x];
+  if (on) b |= (1 << (y % 8)); else b &= ~(1 << (y % 8));
+}
+void oledText(int x, int y, const String &t, int scale) {
+  for (unsigned i = 0; i < t.length(); i++) {
+    char ch = toupper(t[i]);
+    const char *hit = strchr(OLED_FONT_CHARS, ch);
+    int idx = hit ? (int)(hit - OLED_FONT_CHARS) : 0;
+    for (int col = 0; col < 5; col++) {
+      uint8_t bits = pgm_read_byte(&OLED_FONT[idx][col]);
+      for (int row = 0; row < 7; row++) if (bits & (1 << row))
+        for (int dx = 0; dx < scale; dx++)
+          for (int dy = 0; dy < scale; dy++)
+            oledPixel(x + col * scale + dx, y + row * scale + dy, true);
+    }
+    x += 6 * scale;
+    if (x > 127) break;
+  }
+}
+void oledFlush() {
+  for (int page = 0; page < 8; page++) {
+    oledCmd(0xB0 + page); oledCmd(0x00); oledCmd(0x10);
+    for (int chunk = 0; chunk < 128; chunk += 32) {
+      Wire.beginTransmission(oledAddr);
+      Wire.write(0x40);
+      for (int i = 0; i < 32; i++) Wire.write(oledFb[page * 128 + chunk + i]);
+      if (Wire.endTransmission() != 0) return;  // give up quietly
+    }
+  }
+}
+void oledUpdate() {
+  if (!oledPresent) return;
+  unsigned long now = millis();
+  if (now - lastOledMs < 500) return;  // max 2 Hz
+  lastOledMs = now;
+  memset(oledFb, 0, sizeof(oledFb));
+  String ip = (WiFi.status() == WL_CONNECTED)
+      ? WiFi.localIP().toString() : String("");
+  int dot = ip.lastIndexOf('.');
+  String title = "FLOODGUARD AI";
+  if (dot >= 0) title += " ." + ip.substring(dot + 1);
+  oledText(0, 0, title, 1);
+  String st = statusName();
+  oledText(0, 9, st, 2);  // big status
+  char buf[32];
+  snprintf(buf, sizeof(buf), "LV %.2fCM RATE%+.2f", levelCm, blendedRateCmMin);
+  oledText(0, 26, buf, 1);
+  snprintf(buf, sizeof(buf), "ML %s %.0f%% ETA%.0fM",
+           floodRiskName(mlClass), mlConfidence * 100, mlMinutes);
+  oledText(0, 35, buf, 1);
+  snprintf(buf, sizeof(buf), "RAIN %.0f FLOW %.2f", rainMmHr, drainLMin);
+  oledText(0, 44, buf, 1);
+  String log = !CLOUD_ENABLED ? "NOLOG" :
+      (lastUploadCode == 201 ? "LOGOK" : "LOG--");
+  snprintf(buf, sizeof(buf), "%s PUMP%.0f%% %s",
+           barrierClosed ? "CLOSED" : "OPEN", pumpSpeedActual, log.c_str());
+  oledText(0, 53, buf, 1);
+  oledFlush();
+}
+
+// ===== 5V pump control (GPIO23 PWM signal -> driver stage) =====
+// AUTO: speed follows rain (rain<5 off, else 35-100% so the pump
+// actually starts). Safety cutoff: level>=11 cm or FAULT forces the
+// pump off (overflow protection); resumes below 10 cm, fault clear.
+float pumpTargetSpeed() {
+  if (pumpCutoff) return 0;
+  if (pumpMode == "on") return pumpManualSpeed;
+  if (pumpMode == "auto") {
+    if (rainMmHr < 5) return 0;
+    return 35.0f + 65.0f * constrain((rainMmHr - 5) / 105.0f, 0.0f, 1.0f);
+  }
+  return 0;
+}
+void updatePump(float dt) {
+  if (levelCm >= 11.0f || statusName() == "FAULT") pumpCutoff = true;
+  else if (pumpCutoff && levelCm < 10.0f) pumpCutoff = false;
+  float target = pumpTargetSpeed();
+  pumpSpeedActual += (target - pumpSpeedActual) * (1.0f - expf(-dt * 2.0f));
+  if (target == 0 && pumpSpeedActual < 1.0f) pumpSpeedActual = 0;
+  if (fabsf(target - pumpSpeedActual) < 0.5f) pumpSpeedActual = target;
+  ledcWrite(PUMP_PIN, (int)roundf(pumpSpeedActual * 255.0f / 100.0f));
 }
 
 String pageHtml() {
@@ -533,6 +724,21 @@ representatively (8 of 32 nodes) · output glow ∝ live probability</p>
 <h3>Drain blockage: <span id='blockVal'>20</span>%</h3>
 <input id='blockSlider' type='range' min='0' max='100' value='20'
  oninput="document.getElementById('blockVal').textContent=this.value;send('/blockage?v='+this.value)">
+
+<h3>Water pump (5V, GPIO23 signal)</h3>
+<button class='modebtn pumpBtn' data-m='off' onclick="pumpModeSet('off')">OFF</button>
+<button class='modebtn pumpBtn' data-m='on' onclick="pumpModeSet('on')">ON</button>
+<button class='modebtn pumpBtn' data-m='auto' onclick="pumpModeSet('auto')">AUTO follow rain</button>
+<p class='sensorAutoNote' id='pumpStatus'>Pump OFF</p>
+<h3>Pump speed (manual): <span id='pumpSpeedVal'>60</span>%</h3>
+<input id='pumpSpeed' type='range' min='0' max='100' value='60'
+ oninput="pumpSpeedSet(this.value)">
+<p class='cap' id='oledStatus'>OLED: checking…</p>
+<p class='cap'>Wiring: OLED VCC→3V3 GND→GND SCL→D22 SDA→D21 ·
+Pump: D23 signal → transistor/MOSFET/relay driver, pump on separate
+5V supply + flyback diode — never power the pump from GPIO23.
+AUTO pump + AUTO sensors: pump physically creates inflow matching
+the virtual rain. Safety cutoff at 11 cm / FAULT, resumes below 10 cm.</p>
 <h3>Demo speed (simulation time)</h3>
 <button class='grey' onclick="send('/speed?v=1')">×1 real</button>
 <button class='grey' onclick="send('/speed?v=10')">×10</button>
@@ -581,7 +787,19 @@ tank level, electrodes, barrier, LEDs and ML readout all follow the board in rea
 <div class='card'><h3>Barrier override</h3>
 <button class='ok' onclick="send('/override?o=auto')">AUTO</button>
 <button onclick="send('/override?o=open')">OPEN</button>
-<button class='danger' onclick="send('/override?o=closed')">CLOSED</button></div>
+<button class='danger' onclick="send('/override?o=closed')">CLOSED</button>
+<h3>Water pump (5V, GPIO23)</h3>
+<button class='modebtn pumpBtn' data-m='off' onclick="pumpModeSet('off')">OFF</button>
+<button class='modebtn pumpBtn' data-m='on' onclick="pumpModeSet('on')">ON</button>
+<button class='modebtn pumpBtn' data-m='auto' onclick="pumpModeSet('auto')">AUTO rain</button>
+<p class='sensorAutoNote' id='simPumpStatus'>Pump OFF</p>
+<h3>Pump speed: <span id='simPumpSpeedVal'>60</span>%</h3>
+<input id='simPumpSpeed' type='range' min='0' max='100' value='60'
+ oninput="pumpSpeedSet(this.value)">
+<p class='cap' id='simOledStatus'>OLED: checking…</p>
+<p class='cap'>D23 is signal only → transistor/MOSFET/relay, pump on
+separate 5V + flyback diode. OLED: VCC 3V3 · GND · SCL D22 · SDA D21.</p>
+</div>
 </div></div>
 <p class='sub'>Critical 10 cm · barrier reopens below 6 cm · rain/flow simulated ·
 scale-model prototype, not a certified public-road safety system</p>
@@ -592,6 +810,10 @@ const $=id=>document.getElementById(id);
 function send(u){fetch(u);}
 function scenario(s){send('/scenario?s='+s);synced=false;}
 function sensorMode(a){send('/sensorauto?v='+a);}
+function pumpModeSet(m){send('/pump?m='+m);}
+function pumpSpeedSet(v){$('pumpSpeedVal').textContent=v;
+$('simPumpSpeedVal').textContent=v;$('pumpSpeed').value=v;
+$('simPumpSpeed').value=v;send('/pumpspeed?v='+v);}
 function logEvent(m){let el=$('log');
 el.innerHTML='<div>'+new Date().toLocaleTimeString()+' · '+m+'</div>'+el.innerHTML;}
 function fmtEta(min){if(!isFinite(min)||min>600)return'—';
@@ -813,7 +1035,21 @@ let note=s.sensorAuto?
 'MANUAL — you set the virtual sensor readings';
 $('sensorModeLabel').textContent=note;$('simSensorModeLabel').textContent=note;
 ['rainSlider','flowSlider','blockSlider','simRain','simFlow','simBlock']
-.forEach(id=>$(id).style.opacity=s.sensorAuto?'0.65':'1');}
+.forEach(id=>$(id).style.opacity=s.sensorAuto?'0.65':'1');
+// pump + OLED sync
+if(s.pumpMode!==undefined){
+document.querySelectorAll('.pumpBtn').forEach(b=>
+b.className='modebtn pumpBtn'+(b.dataset.m==s.pumpMode?' activeMode':''));
+let ptxt='Pump '+s.pumpMode.toUpperCase()+' · '+s.pumpSpeed+'%'+
+(s.pumpCutoff?' · ⚠ SAFETY CUTOFF (level/fault)':'');
+$('pumpStatus').textContent=ptxt;$('simPumpStatus').textContent=ptxt;
+if(ae!=$('pumpSpeed')&&ae!=$('simPumpSpeed')){
+$('pumpSpeed').value=s.pumpManualSpeed;$('simPumpSpeed').value=s.pumpManualSpeed;
+$('pumpSpeedVal').textContent=s.pumpManualSpeed;
+$('simPumpSpeedVal').textContent=s.pumpManualSpeed;}
+let otxt=s.oledPresent?('OLED: detected '+s.oledAddr+' ✓'):
+'OLED: not detected — check SDA21/SCL22 wiring';
+$('oledStatus').textContent=otxt;$('simOledStatus').textContent=otxt;}}
 function rr(x,a,b,w,h,r){x.beginPath();x.moveTo(a+r,b);x.arcTo(a+w,b,a+w,b+h,r);
 x.arcTo(a+w,b+h,a,b+h,r);x.arcTo(a,b+h,a,b,r);x.arcTo(a,b,a+w,b,r);x.closePath();}
 function simFrame(now){simRaf=0;if(!simVisible)return;
@@ -1088,6 +1324,18 @@ void handleOverride() {
   updateBarrier();
   server.send(200, "text/plain", "ok");
 }
+void handlePump() {
+  if (server.hasArg("m")) {
+    String m = server.arg("m");
+    if (m == "off" || m == "on" || m == "auto") pumpMode = m;
+  }
+  server.send(200, "text/plain", "ok");
+}
+void handlePumpSpeed() {
+  if (server.hasArg("v"))
+    pumpManualSpeed = constrain(server.arg("v").toInt(), 0, 100);
+  server.send(200, "text/plain", "ok");
+}
 void handleReset() {
   peakCm = levelCm;
   dangerMillis = 0;
@@ -1098,6 +1346,11 @@ void setup() {
   Serial.begin(115200);
   ledcAttach(RED_PIN, 5000, 8);
   ledcAttach(GREEN_PIN, 5000, 8);
+  pinMode(PUMP_PIN, OUTPUT);
+  digitalWrite(PUMP_PIN, LOW);       // pump OFF at boot, always
+  ledcAttach(PUMP_PIN, 20000, 8);    // 20 kHz PWM signal to driver
+  ledcWrite(PUMP_PIN, 0);
+  oledInit();                        // optional; absent OLED is fine
   pinMode(COMMON_PIN, OUTPUT);
   digitalWrite(COMMON_PIN, LOW);
   for (int i = 0; i < 5; i++) pinMode(LEVEL_PINS[i], INPUT_PULLUP);
@@ -1131,6 +1384,8 @@ void setup() {
   server.on("/scenario", handleScenario);
   server.on("/override", handleOverride);
   server.on("/reset", handleReset);
+  server.on("/pump", handlePump);
+  server.on("/pumpspeed", handlePumpSpeed);
   server.begin();
 
   for (int i = 0; i < 3; i++) {
@@ -1175,6 +1430,7 @@ void loop() {
   server.handleClient();
   tick();
   driveLeds();
+  oledUpdate();
 #if CLOUD_ENABLED
   if (millis() - lastUploadMs >= SUPABASE_UPLOAD_INTERVAL_MS) {
     lastUploadMs = millis();
