@@ -380,10 +380,28 @@ border:1px solid #24455a;color:#8fa6b3;margin:3px;font-size:12px;font-weight:700
 .ppct{width:54px;text-align:right;font-size:13px}
 .feat{text-align:left;font-size:12px;color:#9fb8c6;line-height:1.75}
 .cap{font-size:11px;color:#6d8797;margin:6px 0 0}
+.tabs{display:flex;gap:10px;justify-content:center;margin:8px 0 16px}
+.tabbtn{background:#0a141d;border:1px solid #24455a;color:#9fb8c6;border-radius:999px;
+padding:11px 30px;font-size:16px;font-weight:700;min-width:230px}
+.tabbtn.active{background:#0369a1;color:#fff;border-color:#38bdf8;box-shadow:0 0 18px rgba(56,189,248,.45)}
+#simSection{display:none;text-align:center}
+#simCanvas{width:100%;height:auto;background:#08121a}
+.simbar{display:flex;gap:14px;align-items:center;justify-content:space-between;margin:0 0 10px;
+font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px}
+#fps{color:#4ade80;font-weight:800;font-size:18px}
+#syncInfo{color:#7dd3fc}
+.simctl{display:grid;grid-template-columns:1.3fr 1fr 1fr .9fr;gap:16px;margin-top:14px;text-align:left}
+.simctl .card{padding:14px}
+.simctl h3{font-size:12px}
+@media(max-width:1100px){.simctl{grid-template-columns:1fr}}
 </style></head><body>
 <h1>🌊 FloodGuard AI</h1>
 <p class='sub'>Scientific telemetry · 30×20 cm scale-model tank · critical level 10 cm<br>
 Electrodes (real) + virtual rain/flow (simulated) + on-device neural network</p>
+<div class='tabs'>
+<button class='tabbtn active' id='tabDash' onclick="showTab('dash')">📊 Dashboard</button>
+<button class='tabbtn' id='tabSim' onclick="showTab('sim')">🌊 Virtual Simulator</button>
+</div>
 <div class='wrap'>
 
 <div class='card'><h3>Hydrology — live state</h3>
@@ -482,10 +500,35 @@ representatively (8 of 32 nodes) · output glow ∝ live probability</p>
 </div>
 <div class='card'><h3>Event log</h3><div id='log'></div></div>
 </div>
+<div id='simSection'>
+<div class='simbar'><span id='fps'>— FPS</span>
+<span id='syncInfo'>● SYNCED WITH ESP32 · waiting for first /status poll…</span>
+<span style='color:#8fa6b3'>60 FPS · requestAnimationFrame · state interpolated between 2 Hz polls</span></div>
+<canvas id='simCanvas' width='1400' height='620'></canvas>
+<p class='cap'>Virtual simulator — mirrors live ESP32 state; rain/flow simulated, electrodes real when wired ·
+tank level, electrodes, barrier, LEDs and ML readout all follow the board in real time</p>
+<div class='simctl'>
+<div class='card'><h3>Scenarios (sent to ESP32)</h3>
+<button class='ok' onclick="scenario('drizzle')">Drizzle</button>
+<button class='warn' onclick="scenario('heavy')">Heavy rain</button>
+<button class='danger' onclick="scenario('cloudburst')">Cloudburst + blocked</button>
+<button class='ok' onclick="scenario('recovery')">Recovery</button></div>
+<div class='card'><h3>Virtual rain: <span id='simRainVal'>10</span> mm/hr</h3>
+<input id='simRain' type='range' min='0' max='110' value='10'
+ oninput="simSlider('rain',this.value)"></div>
+<div class='card'><h3>Drain blockage: <span id='simBlockVal'>20</span>%</h3>
+<input id='simBlock' type='range' min='0' max='100' value='20'
+ oninput="simSlider('block',this.value)"></div>
+<div class='card'><h3>Barrier override</h3>
+<button class='ok' onclick="send('/override?o=auto')">AUTO</button>
+<button onclick="send('/override?o=open')">OPEN</button>
+<button class='danger' onclick="send('/override?o=closed')">CLOSED</button></div>
+</div></div>
 <p class='sub'>Critical 10 cm · barrier reopens below 6 cm · rain/flow simulated ·
 scale-model prototype, not a certified public-road safety system</p>
 <script>
 let lastStatus='',synced=false,samples=0,phase=0;
+let latestStatus=null,lastPollAt=0;
 const $=id=>document.getElementById(id);
 function send(u){fetch(u);}
 function scenario(s){send('/scenario?s='+s);synced=false;}
@@ -599,6 +642,7 @@ x.fillText('HIDDEN ×32',345,H-6);x.fillText('SOFTMAX ×3',452,H-6);
 }
 
 async function refresh(){try{let r=await fetch('/status');let s=await r.json();
+latestStatus=s;lastPollAt=performance.now();syncSimControls(s);
 samples++;$('samples').textContent=samples;
 let st=$('status');st.textContent=s.status;
 st.style.color=s.status=='DANGER'?'#ff5a5a':(s.status=='WATCH'?'#fbbf24':
@@ -668,6 +712,223 @@ if(s.status!=lastStatus){if(lastStatus)logEvent('Status '+lastStatus+' → '+
 s.status+' at '+s.level.toFixed(2)+' cm · ML conf '+(s.mlConfidence*100).toFixed(0)+'%');
 lastStatus=s.status;}
 }catch(e){}}
+
+// ===== Virtual Simulator tab (60 FPS, synced to ESP32 /status) =====
+let simVisible=false,simRaf=0,simLastT=0,fpsSmooth=60,fpsShownAt=0;
+let dispLevel=3,barrierFrac=0,carX=700,carV=0,simT=0,lightning=0,nextBolt=4;
+const rainDrops=[],bubbles=[];
+for(let i=0;i<260;i++)rainDrops.push({x:Math.random()*1400,y:Math.random()*620,
+v:520+Math.random()*380,l:12+Math.random()*16});
+for(let i=0;i<42;i++)bubbles.push({x:Math.random(),y:Math.random(),
+r:1.5+Math.random()*3.5,v:.03+Math.random()*.09,w:Math.random()*7});
+function showTab(t){simVisible=(t=='sim');
+document.querySelector('.wrap').style.display=simVisible?'none':'grid';
+$('simSection').style.display=simVisible?'block':'none';
+$('tabDash').className='tabbtn'+(simVisible?'':' active');
+$('tabSim').className='tabbtn'+(simVisible?' active':'');
+if(simVisible&&!simRaf){simLastT=performance.now();simRaf=requestAnimationFrame(simFrame);}
+if(!simVisible&&simRaf){cancelAnimationFrame(simRaf);simRaf=0;}}
+function simSlider(kind,v){v=+v;
+if(kind=='rain'){$('simRainVal').textContent=v;$('rainSlider').value=v;
+$('rainVal').textContent=v;send('/rain?v='+v);}
+else{$('simBlockVal').textContent=v;$('blockSlider').value=v;
+$('blockVal').textContent=v;send('/blockage?v='+v);}}
+function syncSimControls(s){
+if(document.activeElement!=$('simRain')){$('simRain').value=s.rain;$('simRainVal').textContent=s.rain;}
+if(document.activeElement!=$('simBlock')){$('simBlock').value=s.blockage;$('simBlockVal').textContent=s.blockage;}}
+function rr(x,a,b,w,h,r){x.beginPath();x.moveTo(a+r,b);x.arcTo(a+w,b,a+w,b+h,r);
+x.arcTo(a+w,b+h,a,b+h,r);x.arcTo(a,b+h,a,b,r);x.arcTo(a,b,a+w,b,r);x.closePath();}
+function simFrame(now){simRaf=0;if(!simVisible)return;
+let dt=Math.min(.05,(now-simLastT)/1000||.016);simLastT=now;simT+=dt;
+if(dt>0)fpsSmooth+=(1/dt-fpsSmooth)*.06;
+if(now-fpsShownAt>250){fpsShownAt=now;$('fps').textContent=fpsSmooth.toFixed(0)+' FPS';
+let age=lastPollAt?((now-lastPollAt)/1000).toFixed(1):'—';
+$('syncInfo').textContent='● SYNCED WITH ESP32 · last /status '+age+' s ago'+
+(latestStatus?' · level '+latestStatus.level.toFixed(2)+' cm · '+latestStatus.status:'');}
+drawSim(dt);
+simRaf=requestAnimationFrame(simFrame);}
+function drawSim(dt){
+let c=$('simCanvas'),x=c.getContext('2d'),W=1400,H=620;
+let s=latestStatus||{level:3,status:'SAFE',rate:0,rain:10,blockage:20,inflow:.3,
+drainFlow:.3,barrier:'OPEN',mlClass:0,mlProb:[1,0,0],mlMinutes:60,risk:5,
+mode:'simulation',electrodes:[1,0,0,0,0],cloud:false,uploadCode:0};
+let k=1-Math.exp(-dt*3.2);dispLevel+=(s.level-dispLevel)*k;
+barrierFrac+=(((s.barrier=='CLOSED')?1:0)-barrierFrac)*(1-Math.exp(-dt*2.2));
+let rainN=Math.round(Math.min(260,s.rain/110*260));
+// sky darkens with rain + lightning
+let dark=Math.min(1,s.rain/110);
+let g=x.createLinearGradient(0,0,0,H);
+g.addColorStop(0,'rgb('+(10-5*dark)+','+(22-9*dark)+','+(38-14*dark)+')');
+g.addColorStop(1,'#0a141d');x.fillStyle=g;x.fillRect(0,0,W,H);
+if(s.rain>70){nextBolt-=dt;if(nextBolt<=0){lightning=.14;nextBolt=2.5+Math.random()*4;}}
+if(lightning>0){lightning-=dt;x.fillStyle='rgba(220,235,255,'+(lightning*2.2)+')';
+x.fillRect(0,0,W,H);
+x.strokeStyle='rgba(255,255,200,.9)';x.lineWidth=3;x.beginPath();
+let bx=1050+Math.sin(simT*13)*160;x.moveTo(bx,70);x.lineTo(bx-28,150);
+x.lineTo(bx+8,150);x.lineTo(bx-38,245);x.stroke();x.lineWidth=1;}
+// clouds
+for(let i=0;i<7;i++){let cx=((i*230+simT*(6+dark*22))%1600)-100,cy=42+(i%3)*26;
+x.fillStyle='rgba('+(70-38*dark)+','+(88-40*dark)+','+(105-42*dark)+',.85)';
+for(let j=0;j<5;j++){x.beginPath();
+x.ellipse(cx+j*44-80,cy+Math.sin(j*2.1+i)*7,58,24,0,0,7);x.fill();}}
+// ground
+x.fillStyle='#10202b';x.fillRect(0,512,W,108);
+x.fillStyle='#17303f';x.fillRect(0,512,W,4);
+// ---- tank ----
+let tx=110,ty=172,tw=380,th=340,bot=ty+th,pxCm=th/12;
+let lvlY=bot-Math.max(0,Math.min(12,dispLevel))*pxCm;
+let wcol=s.status=='DANGER'?'rgba(239,68,68,':(s.status=='WATCH'?'rgba(245,158,11,':'rgba(14,165,233,');
+// inlet pipe + falling stream
+x.fillStyle='#33566b';x.fillRect(tx+tw-58,96,26,86);
+x.fillStyle='#7dd3fc';x.font='12px monospace';x.textAlign='center';
+x.fillText('INLET '+s.inflow.toFixed(2)+' L/min',tx+tw-45,88);
+if(s.inflow>.02){x.fillStyle='rgba(125,211,252,.75)';
+let sw=3+s.inflow*7;x.fillRect(tx+tw-45-sw/2,182,sw,Math.max(0,lvlY-182));
+for(let i=0;i<14;i++){let fy=182+((simT*(260+s.inflow*260)+i*37)%Math.max(20,lvlY-182));
+x.fillRect(tx+tw-47+(i%3)*3,fy,2,9);}}
+// water body with layered waves
+for(let layer=0;layer<3;layer++){x.beginPath();x.moveTo(tx,bot);
+for(let px=0;px<=tw;px+=8){let wy=lvlY+layer*5+
+Math.sin(px*.045+simT*(2.4+layer)+layer*2)*(2.2-layer*.5)+
+Math.sin(px*.013-simT*1.6)*1.6;x.lineTo(tx+px,wy);}
+x.lineTo(tx+tw,bot);x.closePath();
+x.fillStyle=wcol+(.30+layer*.17)+')';x.fill();}
+// foam + bubbles
+x.fillStyle='rgba(240,249,255,.8)';
+for(let i=0;i<26;i++){let fx=tx+((i*53+simT*22)%tw);
+x.beginPath();x.ellipse(fx,lvlY+Math.sin(fx*.045+simT*2.4)*2.2,5+(i%4)*2,2,0,0,7);x.fill();}
+bubbles.forEach(b=>{b.y-=b.v*dt;if(b.y<0){b.y=1;b.x=Math.random();}
+let by=lvlY+8+b.y*Math.max(4,bot-lvlY-14);if(by<bot-3){
+x.beginPath();x.arc(tx+12+b.x*(tw-24)+Math.sin(simT*3+b.w)*3,by,b.r,0,7);
+x.strokeStyle='rgba(224,242,254,.55)';x.stroke();}});
+// tank glass + ruler
+x.strokeStyle='rgba(186,230,253,.85)';x.lineWidth=3;
+x.strokeRect(tx,ty,tw,th);x.lineWidth=1;
+x.font='11px monospace';x.textAlign='right';
+for(let cm=0;cm<=12;cm++){let y=bot-cm*pxCm;
+x.strokeStyle=cm==10?'#f472b6':'#33566b';x.beginPath();
+x.moveTo(tx-(cm%2?8:14),y);x.lineTo(tx,y);x.stroke();
+x.fillStyle=cm==10?'#f472b6':'#8fa6b3';x.fillText(cm,tx-18,y+3);}
+x.textAlign='center';x.fillStyle='#bae6fd';x.font='bold 14px monospace';
+x.fillText('TANK 30×20 cm · '+dispLevel.toFixed(2)+' cm',tx+tw/2,bot+26);
+// electrodes 2..10 cm, GPIO labels
+let gpios=[32,33,25,26,27];
+for(let i=0;i<5;i++){let cm=2+i*2,y=bot-cm*pxCm;
+let wet=s.electrodes?s.electrodes[i]:(dispLevel>=cm);
+x.fillStyle=wet?'#38bdf8':'#475569';
+rr(x,tx+tw-34,y-5,30,10,4);x.fill();
+if(wet){x.shadowColor='#38bdf8';x.shadowBlur=14;x.fill();x.shadowBlur=0;}
+x.fillStyle=wet?'#e0f2fe':'#7e97a6';x.textAlign='left';x.font='11px monospace';
+x.fillText(cm+'cm GPIO'+gpios[i],tx+tw+8,y+3);}
+// drain pipe, flow dashes, blockage debris, bucket
+x.fillStyle='#33566b';x.fillRect(tx+tw,bot-26,74,20);
+let drainSpd=s.drainFlow*160;
+x.fillStyle='rgba(125,211,252,.9)';
+for(let i=0;i<6;i++){let dx=tx+tw+((simT*drainSpd+i*15)%70);
+if(s.drainFlow>.02)x.fillRect(dx,bot-20,8,7);}
+if(s.blockage>4){x.fillStyle='#a16207';
+let n=Math.round(s.blockage/14);
+for(let i=0;i<n;i++){x.beginPath();
+x.arc(tx+tw+8+(i*11)%58,bot-16+(i%3)*4,5+(i%3)*2,0,7);x.fill();}}
+x.fillStyle='#7dd3fc';x.textAlign='left';x.font='12px monospace';
+x.fillText('DRAIN '+s.drainFlow.toFixed(2)+' L/min · blocked '+s.blockage+'%',tx+tw+2,bot+26);
+x.strokeStyle='#64748b';x.lineWidth=3;
+x.beginPath();x.moveTo(tx+tw+52,bot+34);x.lineTo(tx+tw+62,bot+78);
+x.lineTo(tx+tw+118,bot+78);x.lineTo(tx+tw+128,bot+34);x.stroke();x.lineWidth=1;
+if(s.drainFlow>.02){x.fillStyle='rgba(125,211,252,.8)';
+x.fillRect(tx+tw+86,bot-6,5,42);}
+x.fillStyle='rgba(14,165,233,.5)';x.fillRect(tx+tw+64,bot+58,52,18);
+// ---- ESP32 board ----
+let ex=560,ey=196;x.fillStyle='#14532d';rr(x,ex,ey,118,176,10);x.fill();
+x.strokeStyle='#22c55e';x.strokeRect(ex,ey,118,176);
+x.fillStyle='#0f172a';rr(x,ex+24,ey+18,70,52,5);x.fill();
+x.fillStyle='#e2e8f0';x.textAlign='center';x.font='bold 12px monospace';
+x.fillText('ESP32',ex+59,ey+42);x.font='10px monospace';
+x.fillText('WROOM-32',ex+59,ey+58);
+let tPhase=simT%1,redOn=false,grnOn=false;
+if(s.status=='DANGER')redOn=tPhase<.55;
+else if(s.status=='WATCH'){redOn=tPhase<.5;grnOn=!redOn;}
+else if(s.status=='FAULT'){redOn=grnOn=(simT%.5)<.25;}
+else grnOn=true;
+[['D18 RED',redOn,'#ef4444',ey+104],['D19 GRN',grnOn,'#22c55e',ey+140]].forEach(L=>{
+x.beginPath();x.arc(ex+30,L[3],11,0,7);
+x.fillStyle=L[1]?L[2]:'#1e293b';
+if(L[1]){x.shadowColor=L[2];x.shadowBlur=22;}x.fill();x.shadowBlur=0;
+x.fillStyle='#cbd5e1';x.textAlign='left';x.font='11px monospace';
+x.fillText(L[0],ex+48,L[3]+4);});
+x.fillStyle='#bae6fd';x.textAlign='center';x.font='bold 12px monospace';
+x.fillText('ML '+['SAFE','WATCH','DANGER'][s.mlClass]+' '+
+(s.mlProb[s.mlClass]*100).toFixed(0)+'%',ex+59,ey+198);
+x.fillStyle='#8fa6b3';x.font='11px monospace';
+x.fillText('risk '+s.risk+'/100 · '+s.mlMinutes.toFixed(0)+' min',ex+59,ey+216);
+// ---- road, barrier, car ----
+let roadY=512;x.fillStyle='#1f2937';x.fillRect(700,roadY-34,700,66);
+x.fillStyle='#facc15';
+for(let i=0;i<9;i++)x.fillRect(716+i*78,roadY-2,42,5);
+x.fillStyle='#8fa6b3';x.textAlign='left';x.font='12px monospace';
+x.fillText('UNDERPASS ROAD',716,roadY-48);
+// barrier post + arm (angle from barrierFrac)
+let pivX=1010,pivY=roadY-34;
+x.fillStyle='#e2e8f0';rr(x,pivX-13,pivY-64,26,64,5);x.fill();
+x.fillStyle='#b91c1c';x.fillRect(pivX-13,pivY-64,26,12);
+let ang=-1.32*(1-barrierFrac);           // 0=closed horizontal, -75deg=open
+x.save();x.translate(pivX,pivY-56);x.rotate(ang);
+for(let i=0;i<7;i++){x.fillStyle=i%2?'#f8fafc':'#dc2626';
+x.fillRect(i*44,-7,44,14);}
+x.restore();
+x.beginPath();x.arc(pivX,pivY-56,10,0,7);x.fillStyle='#334155';x.fill();
+// amber beacon when closed/moving
+let beacon=(barrierFrac>.05)&&(simT%.8<.4);
+x.beginPath();x.arc(pivX,pivY-78,9,0,7);
+x.fillStyle=beacon?'#f59e0b':'#451a03';
+if(beacon){x.shadowColor='#f59e0b';x.shadowBlur=26;}x.fill();x.shadowBlur=0;
+x.fillStyle=s.barrier=='CLOSED'?'#ff5a5a':'#4ade80';
+x.font='bold 15px monospace';x.textAlign='center';
+x.fillText('BARRIER '+s.barrier,pivX+120,pivY-104);
+// car: approaches, brakes at closed barrier, drives through when open
+let stopX=pivX-210,blocked=barrierFrac>.35;
+let targetV=blocked?(carX<stopX?Math.max(0,(stopX-carX)*1.4):0):230;
+if(carX>stopX+60)targetV=230;            // already past: keep going
+carV+=(Math.min(230,targetV)-carV)*(1-Math.exp(-dt*2.4));
+carX+=carV*dt;if(carX>1430){carX=690;carV=0;}
+let braking=blocked&&carX<stopX+10&&carV<60;
+let cy=roadY-34,wheelRot=carX/17;
+x.fillStyle='#2563eb';rr(x,carX,cy-44,150,36,12);x.fill();
+x.fillStyle='#1d4ed8';rr(x,carX+34,cy-70,78,32,12);x.fill();
+x.fillStyle='#bae6fd';rr(x,carX+42,cy-65,28,22,5);x.fill();
+rr(x,carX+76,cy-65,28,22,5);x.fill();
+x.fillStyle='#fef08a';x.beginPath();x.arc(carX+146,cy-28,6,0,7);x.fill();
+x.beginPath();x.arc(carX+4,cy-28,6,0,7);
+x.fillStyle=braking?'#ef4444':'#7f1d1d';
+if(braking){x.shadowColor='#ef4444';x.shadowBlur=20;}x.fill();x.shadowBlur=0;
+[32,116].forEach(off=>{x.beginPath();x.arc(carX+off,cy-6,17,0,7);
+x.fillStyle='#0f172a';x.fill();x.strokeStyle='#94a3b8';x.lineWidth=3;
+for(let sp=0;sp<3;sp++){let a=wheelRot+sp*2.09;x.beginPath();
+x.moveTo(carX+off,cy-6);
+x.lineTo(carX+off+Math.cos(a)*14,cy-6+Math.sin(a)*14);x.stroke();}
+x.lineWidth=1;});
+// rain particles (density+speed from ESP32 rain)
+x.strokeStyle='rgba(147,197,253,.55)';x.lineWidth=1.6;x.beginPath();
+for(let i=0;i<rainN;i++){let d=rainDrops[i];
+d.y+=d.v*(0.55+dark)*dt;d.x-=90*dt;
+if(d.y>512){d.y=-20;d.x=Math.random()*1500;}
+x.moveTo(d.x,d.y);x.lineTo(d.x-4,d.y+d.l);}
+x.stroke();x.lineWidth=1;
+// HUD overlay
+x.fillStyle='rgba(7,13,18,.72)';rr(x,16,14,560,86,12);x.fill();
+x.strokeStyle='#1e3446';x.strokeRect(16,14,560,86);
+let scol=s.status=='DANGER'?'#ff5a5a':(s.status=='WATCH'?'#fbbf24':'#4ade80');
+x.textAlign='left';x.font='bold 24px monospace';x.fillStyle=scol;
+x.fillText(s.status+'  '+dispLevel.toFixed(2)+' cm',32,48);
+x.font='14px monospace';x.fillStyle='#cfe3ee';
+x.fillText('rate '+(s.rate>=0?'+':'')+s.rate.toFixed(2)+' cm/min · ML '+
+s.mlMinutes.toFixed(1)+' min to critical · rain '+s.rain+' mm/hr',32,72);
+x.fillText('blockage '+s.blockage+'% · mode '+
+(s.mode=='electrode'?'ELECTRODES':'SIMULATION')+' · '+
+(!s.cloud?'cloud OFF':(s.uploadCode==201?'LOGGING ✓':'cloud HTTP '+s.uploadCode))+
+' · '+fpsSmooth.toFixed(0)+' FPS',32,92);
+}
+
 setInterval(refresh,500);refresh();logEvent('Dashboard connected · telemetry 2 Hz');
 </script></body></html>
 )HTML");
