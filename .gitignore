@@ -1,0 +1,18 @@
+# Secrets — never commit
+config.h
+**/config.h
+.env
+*.env
+*secret*
+*credentials*
+
+# Large model / data artifacts (regenerable from ml/)
+*.joblib
+*.npz
+*.csv
+__pycache__/
+.venv/
+
+# OS / editor
+.DS_Store
+.vscode/

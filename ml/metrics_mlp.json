@@ -1,0 +1,37 @@
+{
+  "model": "MLP 12-32-32 ReLU, softmax 3-class + minutes head (pure numpy, Adam)",
+  "samples_trained": 100000000,
+  "training_mode": "streamed batches, dataset never stored",
+  "batch_size": 8192,
+  "seed": 20261217,
+  "training_seconds": 481.5,
+  "data_note": "Physics-based SYNTHETIC scale-model data (same generator as train_model.py). Not field/real flood data; accuracy below is on held-out synthetic data only, not real-world accuracy.",
+  "validation": {
+    "held_out_samples": 200000,
+    "accuracy": 0.9831,
+    "confusion_matrix_rows_true_cols_pred_SAFE_WATCH_DANGER": [
+      [
+        48860,
+        754,
+        0
+      ],
+      [
+        903,
+        93590,
+        709
+      ],
+      [
+        0,
+        1009,
+        54175
+      ]
+    ],
+    "per_class_recall": {
+      "SAFE": 0.9848,
+      "WATCH": 0.9831,
+      "DANGER": 0.9817
+    },
+    "minutes_mae_all": 1.892,
+    "minutes_mae_under_30min": 0.612
+  }
+}
