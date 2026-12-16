@@ -7,7 +7,10 @@
 //     2 cm  -> GPIO 32    4 cm -> GPIO 33    6 cm -> GPIO 25
 //     8 cm  -> GPIO 26   10 cm -> GPIO 27   (INPUT_PULLUP, wet = LOW)
 // SIMULATED (virtual sensors, labelled as such on the page):
-//   Rain intensity slider (mm/hr) and drain blockage slider (%)
+//   Rain sensor slider (mm/hr), flow sensor slider (drain, L/min)
+//   and drain blockage slider (%). MANUAL: sliders set the readings.
+//   AUTO: ESP32 generates live virtual rain/flow readings itself
+//   (weather + debris simulation) and the ML reads them live.
 //   -> simulated rain inflow, simulated drain flow, rate of rise
 // ML:
 //   esp32_model.h must sit in this same sketch folder. It is an MLP
@@ -64,6 +67,11 @@ bool electrodeMode = false;          // false = simulation, true = electrodes
 float levelCm = 3.0;                 // estimated continuous level
 float rainMmHr = 10.0;               // virtual rain sensor
 float blockagePct = 20.0;            // drain blockage slider
+bool sensorAuto = false;             // false=manual sliders, true=ESP32 generates readings
+bool flowOverride = false;           // manual flow-sensor slider sets drain flow directly
+float flowSliderLMin = 0.3;          // flow sensor reading (drain, L/min)
+float autoRainTarget = 10.0;         // AUTO weather target (mm/hr)
+unsigned long autoNextTargetMs = 0;  // when AUTO picks a new rain target
 float demoSpeed = 20.0;              // simulation time multiplier (sim mode)
 float inflowLMin = 0, drainLMin = 0, simRateCmMin = 0;
 float measuredRateCmMin = 0;
@@ -172,8 +180,37 @@ void uploadToSupabase() {
 void computeSimulation() {
   inflowLMin = rainMmHr * 0.031;
   float head = constrain(levelCm / CRITICAL_CM, 0.0f, 1.0f);
-  drainLMin = 2.2 * (1.0 - blockagePct / 100.0) * sqrt(head);
+  if (flowOverride && !sensorAuto) {
+    drainLMin = max(flowSliderLMin, 0.0f);   // flow sensor slider reading
+  } else {
+    drainLMin = 2.2 * (1.0 - blockagePct / 100.0) * sqrt(head);
+    flowSliderLMin = drainLMin;              // keep flow slider in sync
+  }
   simRateCmMin = (inflowLMin - drainLMin) * 1000.0 / 600.0;  // 30x20 cm tank
+}
+
+// AUTO virtual sensors: ESP32 generates live rain + flow readings and
+// the ML reads them through exactly the same path as manual sliders.
+// Rain random-walks to a new weather target every ~15-25 s (faster at
+// demo speed); blockage drifts up with debris in heavy rain and
+// recovers when rain is low; drain flow follows level+blockage physics.
+void updateAutoSensors(float dt) {
+  if (!sensorAuto) return;
+  float scale = electrodeMode ? 1.0f : sqrt(max(demoSpeed, 1.0f));
+  unsigned long now = millis();
+  if (now >= autoNextTargetMs) {
+    int roll = random(0, 100);
+    if (roll < 25) autoRainTarget = random(0, 9);          // clearing
+    else if (roll < 60) autoRainTarget = random(10, 46);   // moderate
+    else if (roll < 85) autoRainTarget = random(45, 81);   // heavy
+    else autoRainTarget = random(80, 106);                 // storm burst
+    autoNextTargetMs = now + (unsigned long)(random(15000, 25001) / scale);
+  }
+  rainMmHr += (autoRainTarget - rainMmHr) * (1.0f - expf(-dt * scale / 8.0f));
+  rainMmHr = constrain(rainMmHr, 0.0f, 110.0f);
+  if (rainMmHr > 50) blockagePct += dt * scale * 0.20f * (rainMmHr / 100.0f);
+  else if (rainMmHr < 20) blockagePct -= dt * scale * 0.12f;
+  blockagePct = constrain(blockagePct, 0.0f, 92.0f);
 }
 
 void readElectrodes() {
@@ -224,6 +261,7 @@ void tick() {
   if (dt < 0.05) return;
   lastTick = now;
 
+  updateAutoSensors(dt);
   computeSimulation();
 
   if (!electrodeMode) {
@@ -308,10 +346,13 @@ String statusJson() {
   j += "\"mlSamples\":100000000,";  // FLOODGUARD_ML_SAMPLES_TRAINED
   j += "\"mlAccuracy\":" + String(FLOODGUARD_ML_SYNTHETIC_ACCURACY, 4) + ",";
   j += "\"rate\":" + String(blendedRateCmMin, 2) + ",";
-  j += "\"rain\":" + String(rainMmHr, 0) + ",";
-  j += "\"blockage\":" + String(blockagePct, 0) + ",";
+  j += "\"rain\":" + String(rainMmHr, 1) + ",";
+  j += "\"blockage\":" + String(blockagePct, 1) + ",";
   j += "\"inflow\":" + String(inflowLMin, 2) + ",";
-  j += "\"drainFlow\":" + String(drainLMin, 2) + ",";
+  j += "\"drainFlow\":" + String(drainLMin, 3) + ",";
+  j += "\"sensorAuto\":" + String(sensorAuto ? "true" : "false") + ",";
+  j += "\"flowSlider\":" + String(flowSliderLMin, 3) + ",";
+  j += "\"flowOverride\":" + String(flowOverride ? "true" : "false") + ",";
   j += "\"barrier\":\"" + String(barrierClosed ? "CLOSED" : "OPEN") + "\",";
   j += "\"override\":\"" + barrierOverride + "\",";
   j += "\"risk\":" + String(riskScore()) + ",";
@@ -390,9 +431,13 @@ padding:11px 30px;font-size:16px;font-weight:700;min-width:230px}
 font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px}
 #fps{color:#4ade80;font-weight:800;font-size:18px}
 #syncInfo{color:#7dd3fc}
-.simctl{display:grid;grid-template-columns:1.3fr 1fr 1fr .9fr;gap:16px;margin-top:14px;text-align:left}
+.simctl{display:grid;grid-template-columns:1.25fr 1.45fr .9fr;gap:16px;margin-top:14px;text-align:left}
 .simctl .card{padding:14px}
 .simctl h3{font-size:12px}
+.modebtn{background:#0a141d;border:1px solid #24455a;color:#9fb8c6;min-width:150px}
+.modebtn.activeMode{background:#0369a1;color:#fff;border-color:#38bdf8;
+box-shadow:0 0 14px rgba(56,189,248,.45)}
+.sensorAutoNote{color:#7dd3fc;font-size:12px;min-height:16px}
 @media(max-width:1100px){.simctl{grid-template-columns:1fr}}
 </style></head><body>
 <h1>🌊 FloodGuard AI</h1>
@@ -475,9 +520,16 @@ representatively (8 of 32 nodes) · output glow ∝ live probability</p>
 <button onclick="send('/mode?m=electrode')">Electrodes</button>
 <h3>Manual level (simulation, cm)</h3>
 <input type='range' min='0' max='12' step='0.1' value='3' oninput="send('/level?v='+this.value)">
-<h3>Virtual rain sensor: <span id='rainVal'>10</span> mm/hr</h3>
-<input id='rainSlider' type='range' min='0' max='110' value='10'
+<h3>Virtual sensors — rain + flow</h3>
+<button class='modebtn manualBtn activeMode' onclick="sensorMode(0)">✋ Manual</button>
+<button class='modebtn autoBtn' onclick="sensorMode(1)">🤖 AUTO (ML live readings)</button>
+<p class='sensorAutoNote' id='sensorModeLabel'>MANUAL — you set the virtual sensor readings</p>
+<h3>Rain sensor (virtual): <span id='rainVal'>10</span> mm/hr</h3>
+<input id='rainSlider' type='range' min='0' max='110' step='0.5' value='10'
  oninput="document.getElementById('rainVal').textContent=this.value;send('/rain?v='+this.value)">
+<h3>Flow sensor (virtual, drain): <span id='flowVal'>0.30</span> L/min</h3>
+<input id='flowSlider' type='range' min='0' max='2.5' step='0.01' value='0.3'
+ oninput="document.getElementById('flowVal').textContent=(+this.value).toFixed(2);send('/flow?v='+this.value)">
 <h3>Drain blockage: <span id='blockVal'>20</span>%</h3>
 <input id='blockSlider' type='range' min='0' max='100' value='20'
  oninput="document.getElementById('blockVal').textContent=this.value;send('/blockage?v='+this.value)">
@@ -513,10 +565,17 @@ tank level, electrodes, barrier, LEDs and ML readout all follow the board in rea
 <button class='warn' onclick="scenario('heavy')">Heavy rain</button>
 <button class='danger' onclick="scenario('cloudburst')">Cloudburst + blocked</button>
 <button class='ok' onclick="scenario('recovery')">Recovery</button></div>
-<div class='card'><h3>Virtual rain: <span id='simRainVal'>10</span> mm/hr</h3>
-<input id='simRain' type='range' min='0' max='110' value='10'
- oninput="simSlider('rain',this.value)"></div>
-<div class='card'><h3>Drain blockage: <span id='simBlockVal'>20</span>%</h3>
+<div class='card'><h3>Virtual sensors — rain + flow</h3>
+<button class='modebtn manualBtn activeMode' onclick="sensorMode(0)">✋ Manual</button>
+<button class='modebtn autoBtn' onclick="sensorMode(1)">🤖 AUTO (ML live readings)</button>
+<p class='sensorAutoNote' id='simSensorModeLabel'>MANUAL — you set the virtual sensor readings</p>
+<h3>Rain sensor (virtual): <span id='simRainVal'>10</span> mm/hr</h3>
+<input id='simRain' type='range' min='0' max='110' step='0.5' value='10'
+ oninput="simSlider('rain',this.value)">
+<h3>Flow sensor (virtual, drain): <span id='simFlowVal'>0.30</span> L/min</h3>
+<input id='simFlow' type='range' min='0' max='2.5' step='0.01' value='0.3'
+ oninput="simSlider('flow',this.value)">
+<h3>Drain blockage: <span id='simBlockVal'>20</span>%</h3>
 <input id='simBlock' type='range' min='0' max='100' value='20'
  oninput="simSlider('block',this.value)"></div>
 <div class='card'><h3>Barrier override</h3>
@@ -532,6 +591,7 @@ let latestStatus=null,lastPollAt=0;
 const $=id=>document.getElementById(id);
 function send(u){fetch(u);}
 function scenario(s){send('/scenario?s='+s);synced=false;}
+function sensorMode(a){send('/sensorauto?v='+a);}
 function logEvent(m){let el=$('log');
 el.innerHTML='<div>'+new Date().toLocaleTimeString()+' · '+m+'</div>'+el.innerHTML;}
 function fmtEta(min){if(!isFinite(min)||min>600)return'—';
@@ -731,11 +791,29 @@ if(!simVisible&&simRaf){cancelAnimationFrame(simRaf);simRaf=0;}}
 function simSlider(kind,v){v=+v;
 if(kind=='rain'){$('simRainVal').textContent=v;$('rainSlider').value=v;
 $('rainVal').textContent=v;send('/rain?v='+v);}
+else if(kind=='flow'){$('simFlowVal').textContent=v.toFixed(2);
+$('flowSlider').value=v;$('flowVal').textContent=v.toFixed(2);send('/flow?v='+v);}
 else{$('simBlockVal').textContent=v;$('blockSlider').value=v;
 $('blockVal').textContent=v;send('/blockage?v='+v);}}
 function syncSimControls(s){
-if(document.activeElement!=$('simRain')){$('simRain').value=s.rain;$('simRainVal').textContent=s.rain;}
-if(document.activeElement!=$('simBlock')){$('simBlock').value=s.blockage;$('simBlockVal').textContent=s.blockage;}}
+let ae=document.activeElement;
+if(ae!=$('simRain')){$('simRain').value=s.rain;$('simRainVal').textContent=s.rain;}
+if(ae!=$('rainSlider')){$('rainSlider').value=s.rain;$('rainVal').textContent=s.rain;}
+if(ae!=$('simBlock')){$('simBlock').value=s.blockage;$('simBlockVal').textContent=s.blockage;}
+if(ae!=$('blockSlider')){$('blockSlider').value=s.blockage;$('blockVal').textContent=s.blockage;}
+let fl=(s.flowSlider!==undefined?s.flowSlider:s.drainFlow);
+if(ae!=$('simFlow')){$('simFlow').value=fl;$('simFlowVal').textContent=fl.toFixed(2);}
+if(ae!=$('flowSlider')){$('flowSlider').value=fl;$('flowVal').textContent=fl.toFixed(2);}
+document.querySelectorAll('.autoBtn').forEach(b=>
+b.className='modebtn autoBtn'+(s.sensorAuto?' activeMode':''));
+document.querySelectorAll('.manualBtn').forEach(b=>
+b.className='modebtn manualBtn'+(s.sensorAuto?'':' activeMode'));
+let note=s.sensorAuto?
+'AUTO — virtual sensors generated on ESP32, ML reads them live (simulated, not physical sensors) · drag a slider to take control':
+'MANUAL — you set the virtual sensor readings';
+$('sensorModeLabel').textContent=note;$('simSensorModeLabel').textContent=note;
+['rainSlider','flowSlider','blockSlider','simRain','simFlow','simBlock']
+.forEach(id=>$(id).style.opacity=s.sensorAuto?'0.65':'1');}
 function rr(x,a,b,w,h,r){x.beginPath();x.moveTo(a+r,b);x.arcTo(a+w,b,a+w,b+h,r);
 x.arcTo(a+w,b+h,a,b+h,r);x.arcTo(a,b+h,a,b,r);x.arcTo(a,b,a+w,b,r);x.closePath();}
 function simFrame(now){simRaf=0;if(!simVisible)return;
@@ -751,7 +829,7 @@ function drawSim(dt){
 let c=$('simCanvas'),x=c.getContext('2d'),W=1400,H=620;
 let s=latestStatus||{level:3,status:'SAFE',rate:0,rain:10,blockage:20,inflow:.3,
 drainFlow:.3,barrier:'OPEN',mlClass:0,mlProb:[1,0,0],mlMinutes:60,risk:5,
-mode:'simulation',electrodes:[1,0,0,0,0],cloud:false,uploadCode:0};
+mode:'simulation',electrodes:[1,0,0,0,0],cloud:false,uploadCode:0,sensorAuto:false};
 let k=1-Math.exp(-dt*3.2);dispLevel+=(s.level-dispLevel)*k;
 barrierFrac+=(((s.barrier=='CLOSED')?1:0)-barrierFrac)*(1-Math.exp(-dt*2.2));
 let rainN=Math.round(Math.min(260,s.rain/110*260));
@@ -915,16 +993,16 @@ if(d.y>512){d.y=-20;d.x=Math.random()*1500;}
 x.moveTo(d.x,d.y);x.lineTo(d.x-4,d.y+d.l);}
 x.stroke();x.lineWidth=1;
 // HUD overlay
-x.fillStyle='rgba(7,13,18,.72)';rr(x,16,14,560,86,12);x.fill();
-x.strokeStyle='#1e3446';x.strokeRect(16,14,560,86);
+x.fillStyle='rgba(7,13,18,.72)';rr(x,16,14,640,86,12);x.fill();
+x.strokeStyle='#1e3446';x.strokeRect(16,14,640,86);
 let scol=s.status=='DANGER'?'#ff5a5a':(s.status=='WATCH'?'#fbbf24':'#4ade80');
 x.textAlign='left';x.font='bold 24px monospace';x.fillStyle=scol;
 x.fillText(s.status+'  '+dispLevel.toFixed(2)+' cm',32,48);
 x.font='14px monospace';x.fillStyle='#cfe3ee';
 x.fillText('rate '+(s.rate>=0?'+':'')+s.rate.toFixed(2)+' cm/min · ML '+
 s.mlMinutes.toFixed(1)+' min to critical · rain '+s.rain+' mm/hr',32,72);
-x.fillText('blockage '+s.blockage+'% · mode '+
-(s.mode=='electrode'?'ELECTRODES':'SIMULATION')+' · '+
+x.fillText('flow '+s.drainFlow.toFixed(2)+' L/min · blockage '+s.blockage+
+'% · sensors '+(s.sensorAuto?'🤖 AUTO':'✋ MANUAL')+' · '+
 (!s.cloud?'cloud OFF':(s.uploadCode==201?'LOGGING ✓':'cloud HTTP '+s.uploadCode))+
 ' · '+fpsSmooth.toFixed(0)+' FPS',32,92);
 }
@@ -951,11 +1029,45 @@ void handleLevel() {
   server.send(200, "text/plain", "ok");
 }
 void handleRain() {
-  if (server.hasArg("v")) rainMmHr = constrain(server.arg("v").toFloat(), 0.0f, 110.0f);
+  if (server.hasArg("v")) {
+    sensorAuto = false;  // user takes control
+    rainMmHr = constrain(server.arg("v").toFloat(), 0.0f, 110.0f);
+  }
+  server.send(200, "text/plain", "ok");
+}
+void handleFlow() {
+  if (server.hasArg("v")) {
+    sensorAuto = false;  // user takes control
+    flowOverride = true;
+    flowSliderLMin = constrain(server.arg("v").toFloat(), 0.0f, 2.5f);
+    // Keep blockage % roughly consistent with the flow reading:
+    // blockage = 100 * (1 - flow / maxDrainAtCurrentHead)
+    float head = constrain(levelCm / CRITICAL_CM, 0.0f, 1.0f);
+    float maxDrain = 2.2f * sqrt(head);
+    if (maxDrain > 0.05f)
+      blockagePct = constrain(100.0f * (1.0f - flowSliderLMin / maxDrain),
+                              0.0f, 100.0f);
+  }
   server.send(200, "text/plain", "ok");
 }
 void handleBlockage() {
-  if (server.hasArg("v")) blockagePct = constrain(server.arg("v").toFloat(), 0.0f, 100.0f);
+  if (server.hasArg("v")) {
+    sensorAuto = false;  // user takes control
+    flowOverride = false;  // flow recomputed from blockage physics
+    blockagePct = constrain(server.arg("v").toFloat(), 0.0f, 100.0f);
+  }
+  server.send(200, "text/plain", "ok");
+}
+void handleSensorAuto() {
+  if (server.hasArg("v")) {
+    sensorAuto = (server.arg("v").toInt() != 0);
+    if (sensorAuto) {
+      flowOverride = false;  // flow follows level+blockage physics
+      autoRainTarget = rainMmHr;
+      autoNextTargetMs = millis() + 3000;  // first weather change soon
+    }
+    // AUTO off: current readings freeze as the manual starting point
+  }
   server.send(200, "text/plain", "ok");
 }
 void handleSpeed() {
@@ -963,6 +1075,7 @@ void handleSpeed() {
   server.send(200, "text/plain", "ok");
 }
 void handleScenario() {
+  sensorAuto = false; flowOverride = false;  // scenarios set explicit values
   String s = server.hasArg("s") ? server.arg("s") : "";
   if (s == "drizzle") { rainMmHr = 10; blockagePct = 20; }
   else if (s == "heavy") { rainMmHr = 45; blockagePct = 60; }
@@ -1012,6 +1125,8 @@ void setup() {
   server.on("/level", handleLevel);
   server.on("/rain", handleRain);
   server.on("/blockage", handleBlockage);
+  server.on("/flow", handleFlow);
+  server.on("/sensorauto", handleSensorAuto);
   server.on("/speed", handleSpeed);
   server.on("/scenario", handleScenario);
   server.on("/override", handleOverride);
@@ -1022,6 +1137,7 @@ void setup() {
     setLed(RED_PIN, 255); setLed(GREEN_PIN, 255); delay(160);
     setLed(RED_PIN, 0); setLed(GREEN_PIN, 0); delay(160);
   }
+  randomSeed(micros());
   lastTick = millis();
 }
 
