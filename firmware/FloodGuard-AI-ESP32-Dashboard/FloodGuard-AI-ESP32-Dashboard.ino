@@ -981,12 +981,19 @@ return min>=59.5?'60+ min':min.toFixed(1)+' min';}
 function etaTo(s,target){if(s.level>=target)return 0;
 return s.rate>0.005?(target-s.level)/s.rate:Infinity;}
 
-function drawChart(s){
-let c=$('chart'),x=c.getContext('2d'),W=c.width,H=c.height;
-x.clearRect(0,0,W,H);
-let L=34,R=8,T=10,B=22,pw=W-L-R,ph=H-T-B;
-let histW=pw*0.68,fcW=pw-histW;               // right 32% = forecast
-let Y=cm=>T+ph-(cm/12)*ph;
+let chartCtx=null,chartBg=null,chartBgKey='',chartFpsEl=null;
+let dashFps=60,dashFpsAt=0;
+function smoothPath(x,pts){ // Catmull-Rom -> quadratic midpoints
+x.moveTo(pts[0][0],pts[0][1]);
+for(let i=1;i<pts.length-1;i++){
+let mx=(pts[i][0]+pts[i+1][0])/2,my=(pts[i][1]+pts[i+1][1])/2;
+x.quadraticCurveTo(pts[i][0],pts[i][1],mx,my);}
+x.lineTo(pts[pts.length-1][0],pts[pts.length-1][1]);}
+function chartBackground(W,H,L,T,pw,ph,histW,Y){
+let key=W+'x'+H;
+if(chartBg&&chartBgKey===key)return chartBg;
+chartBg=document.createElement('canvas');chartBg.width=W;chartBg.height=H;
+chartBgKey=key;let x=chartBg.getContext('2d');
 // zones
 x.fillStyle='rgba(251,191,36,.06)';x.fillRect(L,Y(8.5),pw,Y(5)-Y(8.5));
 x.fillStyle='rgba(255,90,90,.08)';x.fillRect(L,T,pw,Y(8.5)-T);
@@ -1001,23 +1008,44 @@ function thr(cm,col,lab){x.strokeStyle=col;x.setLineDash([5,4]);x.beginPath();
 x.moveTo(L,Y(cm));x.lineTo(L+pw,Y(cm));x.stroke();x.setLineDash([]);
 x.fillStyle=col;x.fillText(lab,L+4,Y(cm)-3);}
 thr(5,'#fbbf24','WATCH 5');thr(8.5,'#ff5a5a','DANGER 8.5');thr(10,'#f472b6','CRITICAL 10');
-// now divider + x labels (history = 90 samples x 0.5 s = 45 s)
+// now divider + static x labels (history = 90 samples x 0.5 s = 45 s)
 let nowX=L+histW;
 x.strokeStyle='#2b4a5e';x.beginPath();x.moveTo(nowX,T);x.lineTo(nowX,T+ph);x.stroke();
 x.fillStyle='#7e97a6';x.textAlign='center';
 x.fillText('-45 s',L+16,H-8);x.fillText('now',nowX,H-8);
+return chartBg;}
+function drawChart(s,now){
+let c=$('chart');if(!chartCtx)chartCtx=c.getContext('2d');
+let x=chartCtx,W=c.width,H=c.height;
+if(!chartFpsEl){chartFpsEl=document.getElementById('chartFps');
+if(!chartFpsEl){chartFpsEl=document.createElement('span');chartFpsEl.id='chartFps';
+chartFpsEl.style.cssText='float:right;font:11px monospace;opacity:.75';
+c.parentNode.insertBefore(chartFpsEl,c);}}
+let L=34,R=8,T=10,B=22,pw=W-L-R,ph=H-T-B;
+let histW=pw*0.68,fcW=pw-histW;               // right 32% = forecast
+let Y=cm=>T+ph-(cm/12)*ph,nowX=L+histW;
+x.clearRect(0,0,W,H);
+x.drawImage(chartBackground(W,H,L,T,pw,ph,histW,Y),0,0);
+x.font='10px monospace';
 let horizon=s.rate>0.005?Math.min(Math.max((10-s.level)/s.rate,2),30):10;
+x.fillStyle='#7e97a6';x.textAlign='center';
 x.fillText('+'+horizon.toFixed(0)+' min forecast',nowX+fcW/2,H-8);
-// history: filled area + line
+// history: smooth-scrolling filled area + smoothed line.
+// Fractional shift between 500 ms polls so it flows at 60 fps, no 0.5 s jump;
+// interpolated current level appended at the right edge (nowX).
 let h=s.history,pts=[];
-for(let i=0;i<h.length;i++)if(h[i]>=0)pts.push([L+i/(h.length-1)*histW,Y(h[i])]);
-if(pts.length>1){
-x.beginPath();x.moveTo(pts[0][0],Y(0));
-pts.forEach(p=>x.lineTo(p[0],p[1]));
-x.lineTo(pts[pts.length-1][0],Y(0));x.closePath();
+let off=REDUCED?0:Math.max(0,Math.min(1,((now||performance.now())-lastPollAt)/500));
+for(let i=0;i<h.length;i++)if(h[i]>=0)
+pts.push([L+(i-off)/(h.length-1)*histW,Y(h[i])]);
+pts.push([nowX,Y(s.level)]);
+if(pts.length>2){
+x.save();x.beginPath();x.rect(L,T,histW,ph);x.clip();
+x.beginPath();smoothPath(x,pts);
+x.lineTo(nowX,Y(0));x.lineTo(pts[0][0],Y(0));x.closePath();
 x.fillStyle='rgba(56,189,248,.20)';x.fill();
-x.beginPath();pts.forEach((p,i)=>i?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1]));
-x.strokeStyle='#38bdf8';x.lineWidth=2.5;x.stroke();x.lineWidth=1;}
+x.beginPath();smoothPath(x,pts);
+x.strokeStyle='#38bdf8';x.lineWidth=2.5;x.lineJoin='round';x.stroke();
+x.lineWidth=1;x.restore();}
 // forecast: dashed extrapolation + widening uncertainty cone
 let ent=entropy(s.mlProb);
 let fx=t=>nowX+t*fcW, fy=t=>Y(Math.max(0,Math.min(12,s.level+s.rate*horizon*t)));
@@ -1046,8 +1074,10 @@ return [['h/12',s.level/12],['rate/5',s.rate/5],['rain/110',s.rain/110],
 ['eta/60',eta/60],['log eta',Math.log(1+eta)/Math.log(61)],
 ['inflow/3.5',inflow/3.5],['net/3.5',net/3.5],['√(h/10)',Math.sqrt(Math.max(0,s.level/10))]];
 }
+let nnCtx=null;
 function drawNN(s){
-let c=$('nn'),x=c.getContext('2d'),W=c.width,H=c.height;
+let c=$('nn');if(!nnCtx)nnCtx=c.getContext('2d');
+let x=nnCtx,W=c.width,H=c.height;
 x.clearRect(0,0,W,H);phase+=0.35;
 let f=features(s);
 let layers=[{n:12,x:96},{n:8,x:225},{n:8,x:345},{n:3,x:452}];
@@ -1071,9 +1101,12 @@ x.fillStyle='rgba(167,139,250,'+(0.35+0.4*Math.abs(Math.sin(phase*0.7+i*1.3+l)))
 // output nodes glow by probability
 let cols=['#4ade80','#fbbf24','#ff5a5a'],names=['SAFE','WATCH','DANGER'];
 pos[3].forEach((p,i)=>{let pr=s.mlProb[i];
-x.shadowColor=cols[i];x.shadowBlur=26*pr;
+// cheap glow: layered alpha circles instead of shadowBlur
+for(let g=3;g>=1;g--){x.beginPath();
+x.arc(p[0],p[1],(9+7*pr)+g*7*pr,0,7);x.fillStyle=cols[i];
+x.globalAlpha=0.05*pr;x.fill();}
 x.beginPath();x.arc(p[0],p[1],9+7*pr,0,7);x.fillStyle=cols[i];
-x.globalAlpha=0.25+0.75*pr;x.fill();x.globalAlpha=1;x.shadowBlur=0;
+x.globalAlpha=0.25+0.75*pr;x.fill();x.globalAlpha=1;
 x.fillStyle=cols[i];x.textAlign='left';x.font='bold 10px monospace';
 x.fillText(names[i]+' '+(pr*100).toFixed(1)+'%',p[0]+16,p[1]+3);x.font='9.5px monospace';});
 // layer captions
@@ -1171,10 +1204,13 @@ setTxt('entropy',entropy(d.prob).toFixed(3)+' bits');
 let sorted=[...d.prob].sort((a,b)=>b-a);
 setTxt('margin',((sorted[0]-sorted[1])*100).toFixed(1)+' pts');
 setTxt('mlEta2',fmtEta(d.mlMinutes));
-// canvases: chart every frame, neural every 2nd frame (~30fps)
+// canvases: chart every frame (cached bg), neural every 3rd frame (~20fps)
 let vs=Object.assign({},s,{level:d.level,rate:d.rate,mlProb:d.prob});
-drawChart(vs);
-if(frameNo%2==0)drawNN(vs);
+if(dt>0)dashFps+=(Math.min(120,1/dt)-dashFps)*0.08;
+if(chartFpsEl&&now-dashFpsAt>500){dashFpsAt=now;
+chartFpsEl.textContent=Math.round(dashFps)+' FPS';}
+drawChart(vs,now);
+if(frameNo%3==0)drawNN(vs);
 dashRaf=requestAnimationFrame(dashFrame);}
 
 // ===== Virtual Simulator tab (60 FPS, synced to ESP32 /status) =====
