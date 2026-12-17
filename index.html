@@ -189,14 +189,14 @@
               <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
               Live Physics Underpass & Acrylic Scale Tank Cutaway
             </h2>
-            <p class="text-[11px] text-slate-400">Multi-harmonic fluid waves • Volumetric beacon lighting • Electrode pulses GPIO32/33/25/26/27 • ESP32 + OLED hardware cutaway</p>
+            <p class="text-[11px] text-slate-400">Multi-harmonic fluid waves • Volumetric beacon lighting • Live HC-SR04 ultrasonic Trig D25 / Echo D26 • ESP32 + OLED hardware cutaway</p>
           </div>
           <div class="flex items-center gap-2">
             <span id="recovery-badge" class="hidden px-2.5 py-1 rounded-lg bg-blue-500/20 border border-blue-400/50 text-blue-300 font-mono text-xs font-bold">
               RECOVERY HOLD: <span id="recovery-timer">8.0s</span>
             </span>
             <span id="fault-badge" class="hidden px-2.5 py-1 rounded-lg bg-rose-500/25 border border-rose-500/60 text-rose-300 font-mono text-xs font-bold animate-pulse">
-              ⚠ ELECTRODE FAULT
+              ⚠ ULTRASONIC FAULT
             </span>
           </div>
         </div>
@@ -257,7 +257,7 @@
 
             <div class="grid grid-cols-2 gap-2">
               <button id="fault-toggle-btn" onclick="toggleSensorFault()" class="p-2 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 text-left transition cursor-pointer">
-                <div class="text-[10px] font-mono text-slate-400">ELECTRODE SENSORS GPIO32-27</div>
+                <div class="text-[10px] font-mono text-slate-400">HC-SR04 ULTRASONIC Trig D25 · Echo D26</div>
                 <div id="fault-btn-status" class="text-xs font-bold text-emerald-400 mt-0.5">● ONLINE (100%)</div>
               </button>
 
@@ -301,7 +301,7 @@
           <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5">
             <div class="text-[11px] font-medium text-slate-400">Water Level (h)</div>
             <div id="kpi-level" class="text-lg sm:text-xl font-mono font-extrabold text-white mt-0.5">5.0 cm</div>
-            <div id="kpi-level-sub" class="text-[10px] font-mono text-slate-500 mt-0.5">Electrodes: 2cm GPIO32</div>
+            <div id="kpi-level-sub" class="text-[10px] font-mono text-slate-500 mt-0.5">HC-SR04 distance ≈15−level cm</div>
           </div>
 
           <!-- Rise Rate -->
@@ -363,7 +363,7 @@
           <span id="advisory-icon" class="text-base leading-none mt-0.5">✅</span>
           <div>
             <div id="advisory-title" class="font-bold uppercase tracking-wide text-emerald-300">NORMAL: Underpass clear and drainage nominal.</div>
-            <div id="advisory-detail" class="text-[11px] text-emerald-200/80 mt-0.5">Electrode sensing (2/4/6/8/10 cm) + virtual rain/flow (simulated) + on-device ML neural network (100M synthetic, 98.31% held-out synthetic). Access unrestricted.</div>
+            <div id="advisory-detail" class="text-[11px] text-emerald-200/80 mt-0.5">Live HC-SR04 ultrasonic sensing (Trig D25, Echo D26 via 1k/2k divider, VCC VIN/5V, GND; level = 15 − distance) + virtual rain/flow (simulated) + on-device ML neural network (100M synthetic, 98.31% held-out synthetic). Access unrestricted.</div>
           </div>
         </div>
       </div>
@@ -403,7 +403,7 @@
       </div>
 
     </div>
-  <div style='text-align:center;font:12px monospace;color:#7dd3fc;padding:8px'>ML: neural network MLP 12→32→32 on ESP32 · trained on 100,000,000 synthetic scale-model samples · 98.31% held-out SYNTHETIC accuracy (not real-world) · Green LED D18 · Red LED D19 · rain/flow simulated, electrodes real when wired · critical 10 cm</div></main>
+  <div style='text-align:center;font:12px monospace;color:#7dd3fc;padding:8px'>ML: neural network MLP 12→32→32 on ESP32 · trained on 100,000,000 synthetic scale-model samples · 98.31% held-out SYNTHETIC accuracy (not real-world) · Green LED D18 · Red LED D19 · rain/flow simulated, live HC-SR04 ultrasonic real · critical 10 cm</div></main>
 
   <!-- Footer -->
   <footer class="border-t border-slate-800/80 bg-slate-950/90 py-2 px-4 sm:px-6 text-center sm:text-left">
@@ -727,10 +727,10 @@
       state.sensorDisconnected = !state.sensorDisconnected;
       syncControlsUI();
       if (state.sensorDisconnected) {
-        logEvent('FAULT', 'Electrode fault! Non-monotone pattern, fail-safe flagged.', 'text-rose-400');
+        logEvent('FAULT', 'Ultrasonic fault! No echo, fail-safe flagged.', 'text-rose-400');
         playBuzzerTone(420, 0.25, 'sawtooth');
       } else {
-        logEvent('RESTORED', 'Electrode sensing restored.', 'text-emerald-400');
+        logEvent('RESTORED', 'Ultrasonic sensing restored.', 'text-emerald-400');
       }
       evaluateTelemetry(false);
     }
@@ -961,7 +961,7 @@
         levelEl.textContent = `${lvl.toFixed(1)} cm`;
         levelEl.className = 'text-lg sm:text-xl font-mono font-extrabold text-white mt-0.5';
       }
-      document.getElementById('kpi-level-sub').textContent = lvl >= 8 ? 'Electrodes: 8cm GPIO26 WET' : lvl >= 4 ? 'Electrodes: 4cm GPIO33 WET' : 'Electrodes: 2cm GPIO32';
+      document.getElementById('kpi-level-sub').textContent = 'HC-SR04 ≈'+(15-lvl).toFixed(1)+' cm to water · level = 15 − distance';
 
       const rateEl = document.getElementById('kpi-rate');
       const sign = rate > 0 ? '+' : '';
@@ -1008,7 +1008,7 @@
 
       const healthEl = document.getElementById('kpi-sensor-health');
       if (state.sensorDisconnected) {
-        healthEl.textContent = 'Fault: Electrode';
+        healthEl.textContent = 'Fault: Ultrasonic';
         healthEl.className = 'text-[10px] font-mono text-rose-400 mt-0.5 font-bold';
       } else {
         healthEl.textContent = 'Sensors: 100% OK';
@@ -1053,8 +1053,8 @@
         banner.className = 'mt-2.5 p-2.5 rounded-xl border border-rose-500/50 bg-rose-950/40 text-rose-200 text-xs flex items-start gap-2.5';
         icon.textContent = '🚨';
         title.className = 'font-bold uppercase tracking-wide text-rose-300';
-        title.textContent = 'DEGRADED SENSOR HEALTH: Electrode fault detected.';
-        detail.textContent = 'Fail-safe telemetry flagged. Fail-safe: barrier closes until electrode pattern is monotone again.';
+        title.textContent = 'DEGRADED SENSOR HEALTH: Ultrasonic fault detected.';
+        detail.textContent = 'Fail-safe telemetry flagged. Fail-safe: barrier closes until HC-SR04 echo returns.';
       } else if (state.riskState === 'CRITICAL') {
         banner.className = 'mt-2.5 p-2.5 rounded-xl border border-rose-500/50 bg-rose-950/40 text-rose-200 text-xs flex items-start gap-2.5';
         icon.textContent = '🛑';
@@ -1082,7 +1082,7 @@
         title.textContent = showRec
           ? `RECOVERY HOLD: Water safe. Reopening gate in ${state.recoveryCountdown.toFixed(0)}s...`
           : 'NORMAL: Underpass clear and drainage nominal.';
-        detail.textContent = 'Electrode sensing (2/4/6/8/10 cm) + virtual rain/flow (simulated) + on-device ML neural network (100M synthetic, 98.31% held-out synthetic). Access unrestricted.';
+        detail.textContent = 'Live HC-SR04 ultrasonic sensing (Trig D25, Echo D26 via 1k/2k divider, VCC VIN/5V, GND; level = 15 − distance) + virtual rain/flow (simulated) + on-device ML neural network (100M synthetic, 98.31% held-out synthetic). Access unrestricted.';
       }
     }
 
@@ -1209,7 +1209,7 @@
       // 2. Update Flow Turbine Rotation
       state.turbineAngle += (state.flowRate * 0.38) * dt;
 
-      // 3. Electrode Sonar Pulse Emission
+      // 3. HC-SR04 Ultrasonic Pulse Emission
       sonarTimer += dt;
       if (!state.sensorDisconnected && sonarTimer > 0.65) {
         sonarTimer = 0;
@@ -1777,7 +1777,7 @@
       ctx.fillStyle = state.rainIntensity > 5 ? '#38bdf8' : '#94a3b8';
       ctx.fillText(state.rainIntensity > 5 ? `WET ${state.rainIntensity}%` : 'DRY', 87, 165);
 
-      // 2. Waterproof Electrode Sensor (GPIO32/33/25/26/27) mounted under bridge ceiling (x: 480, y: 134)
+      // 2. HC-SR04 Ultrasonic Sensor (Trig D25, Echo D26) mounted under bridge ceiling (x: 480, y: 134)
       ctx.fillStyle = '#0284c7';
       roundRect(ctx, 458, 134, 44, 15, 3);
       ctx.fill();
@@ -1794,9 +1794,9 @@
 
       ctx.fillStyle = '#38bdf8';
       ctx.font = '700 9px JetBrains Mono, monospace';
-      ctx.fillText('ELECTRODES 2·4·6·8·10cm', 480, 127);
+      ctx.fillText('HC-SR04 Trig D25 · Echo D26', 480, 127);
 
-      // Electrode Sonar Cone & Traveling Echo Rings
+      // Ultrasonic Echo Cone & Traveling Echo Rings
       if (!state.sensorDisconnected) {
         const coneGrad = ctx.createLinearGradient(480, 150, 480, waterSurfaceY);
         coneGrad.addColorStop(0, 'rgba(34, 211, 238, 0.28)');
@@ -1823,7 +1823,7 @@
         });
       }
 
-      // 3. Electrode rod assembly (GPIO27 10cm) on Right Wall (x: 644)
+      // 3. Level marks on Right Wall (x: 644)
       const stemTop = 195;
       const stemBottom = 382;
       ctx.fillStyle = '#64748b';
@@ -2268,7 +2268,7 @@ state.barrierClosed=(d.barrier==='CLOSED'); // ESP32 barrier wins over local phy
 document.getElementById('liveStatus').textContent=
 (age<120?'🟢 LIVE from ESP32 via Supabase':'🟡 Last ESP32 reading')+
 ' · '+d.ml_status+' · level '+(+d.level_cm).toFixed(2)+' cm · ML '+(+d.ml_minutes).toFixed(1)+
-' min to critical · barrier '+d.barrier+' · '+d.mode+' · '+ageTxt(age);
+' min to critical · barrier '+d.barrier+' · '+(d.mode==='electrode'?'ULTRASONIC (real) · approx distance '+(15-(+d.level_cm)).toFixed(2)+' cm':d.mode)+' · '+ageTxt(age);
 }catch(e){document.getElementById('liveStatus').textContent='Supabase sync retrying…';}}
 poll();setInterval(poll,5000);
 })();

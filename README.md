@@ -27,7 +27,8 @@ Safety & Disaster Management.
 ## How it works
 
 ```
- Electrodes (real) ──┐
+ HC-SR04 ultrasonic ─┐
+ (real, live)        │
  Virtual rain/flow ──┼─► ESP32 ─► MLP neural network (on-device)
  (simulated,         │      │        SAFE / WATCH / DANGER
   labelled as such)  │      │        + probabilities + confidence
@@ -37,35 +38,39 @@ Safety & Disaster Management.
                      │      └─► Supabase cloud log (every 5 s)
 ```
 
-- **Water level (real):** tank-alarm style conductivity electrodes at
-  2 / 4 / 6 / 8 / 10 cm, one BC547 transistor per level, pulsed common rod
-  (anti-corrosion). Impossible electrode pattern = FAULT → barrier fails safe.
+- **Water level (real, live):** HC-SR04 ultrasonic sensor face-down 15 cm
+  above the tank bottom; level = 15 − distance (median-of-5 + smoothing).
+  Stable echo auto-switches the ESP32 to Ultrasonic (real) mode (unless the
+  user manually chose Simulation), feeding ML, LEDs, barrier, OLED,
+  Supabase (every 5 s) and the dashboard live. No echo = FAULT → barrier
+  fails safe. Live flow: HC-SR04 → ESP32 ML → Supabase → dashboard/Pages.
 - **Rain & drain flow (simulated):** virtual sensors on the dashboard,
   honestly labelled simulated — inflow from rain intensity, drain flow from
   blockage % and water head, giving rate-of-rise.
 - **ML prediction:** a neural network running entirely on the ESP32 (no
   cloud needed for prediction) outputs SAFE/WATCH/DANGER probabilities,
   confidence, and minutes-to-critical.
-- **Dashboard:** live level chart, ML probability bars, input features,
-  scenarios (drizzle / heavy rain / cloudburst / recovery), barrier override.
+- **Dashboard:** smooth 60 FPS hydrograph with forecast cone, physics panel,
+  animated neural-network visual, ML probability bars, input features,
+  scenarios (drizzle / heavy rain / cloudburst / recovery), barrier override,
+  plus a hyper-realistic Virtual Simulator tab synced to the ESP32. The
+  GitHub Pages version (`index.html`) shows the same simulator live from
+  Supabase readings.
 - **Cloud:** readings POST to Supabase every 5 s for later retraining on
-  real electrode data.
+  real ultrasonic data.
 
 ## Hardware pin map (ESP32)
 
 | Function | Pin | Notes |
 |---|---|---|
-| Red LED | D18 | 330 Ω resistor |
-| Green LED | D19 | 330 Ω resistor |
-| Electrode common rod | GPIO 14 | via 4.7 kΩ, pulsed only while reading |
-| Electrode 2 cm | GPIO 32 | BC547 collector, INPUT_PULLUP, wet = LOW |
-| Electrode 4 cm | GPIO 33 | " |
-| Electrode 6 cm | GPIO 25 | " |
-| Electrode 8 cm | GPIO 26 | " |
-| Electrode 10 cm | GPIO 27 | " |
-
-Each electrode screw → 10 kΩ → BC547 base, emitters to GND, stainless steel
-only (no copper/aluminium), common rod 2–3 cm from screws, never touching.
+| Green LED | D18 | 330 Ω resistor (as wired on the breadboard) |
+| Red LED | D19 | 330 Ω resistor (as wired on the breadboard) |
+| OLED display (SSD1306 I2C) | SDA D21, SCL D22 | VCC 3V3, auto-detected 0x3C/0x3D |
+| Servo barrier | D13 | Signal only — servo on external 5V, common GND, no relay |
+| Pump (optional) | D23 | PWM signal only — separate 5V + MOSFET driver + flyback diode, never from an ESP32 pin |
+| HC-SR04 Trig | D25 | 10 µs trigger pulse |
+| HC-SR04 Echo | D26 | via compulsory 1 kΩ/2 kΩ divider (Echo is 5 V, ESP32 pin 3.3 V) |
+| HC-SR04 VCC / GND | VIN (5 V) / GND | sensor face 15 cm above tank bottom, pointing down |
 
 ## ML model card
 
@@ -83,7 +88,7 @@ scale model's physics (tank area, inflow/drain formulas) with sensor noise
 and site variation, using the same generator as `ml/train_model.py`. It is
 **not field/real flood data**, and the accuracy above is on held-out
 *synthetic* data only — it is not a real-world accuracy claim. The next step
-is retraining with real electrode readings logged to Supabase
+is retraining with real ultrasonic readings logged to Supabase
 (`ml/train_from_supabase.py`), weighted above synthetic rows.
 
 Label rules (configurable demo thresholds): DANGER if level ≥ 8.5 cm or
@@ -93,6 +98,7 @@ Barrier reopens below 6 cm (hysteresis).
 ## Repository layout
 
 ```
+index.html                            GitHub Pages live simulator (Supabase-synced)
 firmware/FloodGuard-AI-ESP32-Dashboard/
   FloodGuard-AI-ESP32-Dashboard.ino   ESP32 sketch (dashboard + ML + cloud)
   esp32_model.h                       trained MLP weights + inference (C)
@@ -136,8 +142,8 @@ secret/service-role key stays on your laptop, never on the ESP32.
 
 ## Safety behaviour
 
-- 10 cm electrode wet → DANGER regardless of ML output.
-- Impossible electrode pattern → FAULT, barrier closes (fail-safe),
+- Level ≥ 10 cm (ultrasonic) → DANGER regardless of ML output.
+- No HC-SR04 echo → FAULT, barrier closes (fail-safe),
   both LEDs double-blink.
 - Cloud/Wi-Fi down → dashboard, LEDs, barrier and ML keep working offline.
 - Simulation-mode rows logged to Supabase are labelled `simulation` and

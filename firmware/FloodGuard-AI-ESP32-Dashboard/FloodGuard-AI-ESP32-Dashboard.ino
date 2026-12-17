@@ -1,11 +1,12 @@
-// FloodGuard AI - ESP32 dashboard with electrodes + simulation + ML
+// FloodGuard AI - ESP32 dashboard with HC-SR04 ultrasonic + simulation + ML
 // ------------------------------------------------------------------
 // REAL hardware:
-//   Red LED D19, Green LED D18 (as wired on breadboard) (330 ohm each, as already wired)
-//   Electrodes (tank-alarm style, BC547 per level, see README):
-//     Common rod  -> GPIO 14 via 4.7k (pulsed only while reading)
-//     2 cm  -> GPIO 32    4 cm -> GPIO 33    6 cm -> GPIO 25
-//     8 cm  -> GPIO 26   10 cm -> GPIO 27   (INPUT_PULLUP, wet = LOW)
+//   Red LED D19, Green LED D18 (330 ohm each, as already wired)
+//   HC-SR04 ultrasonic (primary real level sensor):
+//     VCC -> 5V rail, GND -> GND rail, Trig -> GPIO25,
+//     Echo -> GPIO26 via 1k/2k divider (Echo 5V -> ~3.3V, compulsory)
+//     Sensor face mounted 15 cm above tank bottom, pointing down.
+//     levelCm = clamp(15 - distanceCm, 0, 12)
 // SIMULATED (virtual sensors, labelled as such on the page):
 //   Rain sensor slider (mm/hr), flow sensor slider (drain, L/min)
 //   and drain blockage slider (%). MANUAL: sliders set the readings.
@@ -23,9 +24,9 @@
 // Modes:
 //   SIMULATION (default, works with only the 2 LEDs wired):
 //     level is simulated; demo speed multiplies simulation time.
-//   ELECTRODES (after wiring the tank electrodes):
-//     level is estimated between electrode steps and corrected at
-//     every electrode crossing; rate is measured from crossing times.
+//   ULTRASONIC (real HC-SR04): ping every ~100 ms, median-of-5 +
+//     smoothing; rate measured from level change. No echo repeatedly
+//     = FAULT, barrier fails safe. Simulation is default/fallback.
 // OLED (optional): 0.96" SSD1306 I2C, SDA=GPIO21 SCL=GPIO22,
 //   VCC->3V3 GND->GND. Auto-detected (0x3C/0x3D); absent = skipped.
 // Pump (optional): GPIO23 PWM *signal only* -> transistor/MOSFET/
@@ -34,8 +35,8 @@
 // Servo barrier (optional): signal GPIO13 (50 Hz PWM). Servo red ->
 //   external 5V supply, brown/black -> GND common with ESP32.
 //   NEVER power the servo from ESP32 3V3. No relay needed.
-// Safety overrides: 10 cm electrode wet = DANGER; impossible electrode
-// pattern = FAULT and barrier fails safe (closed).
+// Safety overrides: level >= 10 cm in ultrasonic mode = DANGER;
+// repeated no-echo = FAULT and barrier fails safe (closed).
 // Thresholds/formulas are demo values for the 30x20 cm scale model,
 // 10 cm critical level. Not a certified safety system.
 
@@ -62,12 +63,13 @@
 
 const int RED_PIN = 19; // physical red LED is on D19 on Tanish's breadboard
 const int GREEN_PIN = 18; // physical green LED is on D18
-const int COMMON_PIN = 14;
+const int TRIG_PIN = 25;             // HC-SR04 Trig
+const int ECHO_PIN = 26;             // HC-SR04 Echo via 1k/2k divider
+const float SENSOR_HEIGHT_CM = 15.0; // sensor face above tank bottom
 const int OLED_SDA_PIN = 21;
 const int OLED_SCL_PIN = 22;
 const int PUMP_PIN = 23;
 const int SERVO_PIN = 13;            // barrier servo signal (external 5V for servo)
-const int LEVEL_PINS[5] = {32, 33, 25, 26, 27};
 const float LEVEL_CM[5] = {2, 4, 6, 8, 10};
 const float CRITICAL_CM = 10.0;
 const float REOPEN_BELOW_CM = 6.0;
@@ -78,7 +80,7 @@ const char *AP_PASSWORD = "led12345";  // same hotspot as before
 WebServer server(80);
 
 // --- State ---
-bool electrodeMode = false;          // false = simulation, true = electrodes
+bool ultrasonicMode = false;         // false = simulation, true = HC-SR04 real
 float levelCm = 3.0;                 // estimated continuous level
 float rainMmHr = 10.0;               // virtual rain sensor
 float blockagePct = 20.0;            // drain blockage slider
@@ -122,18 +124,24 @@ int servoSweepStage = 0;
 unsigned long servoSweepStageMs = 0;
 float servoLastWrittenDeg = -999.0f;
 
-// --- Electrode state ---
-bool acceptedWet[5] = {false, false, false, false, false};
-float electrodeCm = 0;               // highest accepted wet electrode
-bool electrodeFault = false;
-float candidateCm = 0;
-bool candidateFault = false;
-bool candidateWet[5] = {false, false, false, false, false};
-int candidateCount = 0;
-unsigned long lastCrossMs = 0;
-float lastCrossCm = 0;
+// --- Ultrasonic state ---
+bool acceptedWet[5] = {false, false, false, false, false}; // derived level marks 2/4/6/8/10
+float electrodeCm = 0;               // derived highest level mark (compat field)
+bool ultrasonicFault = false;
+float ultrasonicCm = -1;             // last median distance cm, -1 = no echo yet
+bool ultrasonicOk = false;           // last ping returned a valid echo
+float ultraBuf[5] = {0, 0, 0, 0, 0}; // median-of-5 distance buffer
+int ultraBufCount = 0, ultraBufIdx = 0;
+int ultraFailCount = 0;              // consecutive no-echo pings
+int ultraOkStreak = 0;               // consecutive valid pings (auto-live)
+bool manualModeOverride = false;     // user clicked Simulation this boot
+bool autoUltrasonic = false;         // live mode entered automatically
+unsigned long lastUltraPingMs = 0, lastUltraOkMs = 0;
+float ultraPrevLevelCm = 0;
+unsigned long ultraPrevLevelMs = 0;
+bool ultraLevelInit = false;
 
-unsigned long lastTick = 0, lastElectrodeRead = 0, lastMlTick = 0, lastHistoryTick = 0;
+unsigned long lastTick = 0, lastMlTick = 0, lastHistoryTick = 0;
 const int HISTORY_SIZE = 90;
 float history[HISTORY_SIZE];
 int historyIndex = 0;
@@ -146,8 +154,8 @@ void setLed(int pin, int brightness) {
 }
 
 String statusName() {
-  if (electrodeMode && electrodeFault) return "FAULT";
-  if (electrodeMode && electrodeCm >= CRITICAL_CM) return "DANGER";
+  if (ultrasonicMode && ultrasonicFault) return "FAULT";
+  if (ultrasonicMode && levelCm >= CRITICAL_CM) return "DANGER";
   return String(floodRiskName(mlClass));
 }
 
@@ -165,6 +173,14 @@ void updateBarrier() {
   String s = statusName();
   if (s == "FAULT" || s == "DANGER") { barrierClosed = true; return; }
   if (barrierClosed && levelCm < REOPEN_BELOW_CM) barrierClosed = false;
+}
+
+void updateLevelMarks() {
+  electrodeCm = 0;
+  for (int i = 0; i < 5; i++) {
+    acceptedWet[i] = (levelCm >= LEVEL_CM[i]);
+    if (acceptedWet[i]) electrodeCm = LEVEL_CM[i];
+  }
 }
 
 // Upload one reading to Supabase (REST insert, anon key, insert-only RLS).
@@ -185,15 +201,18 @@ void uploadToSupabase() {
   http.addHeader("Content-Type", "application/json");
   http.addHeader("Prefer", "return=minimal");
 
+  updateLevelMarks();
   String body = "{";
   body += "\"device_id\":\"" + String(DEVICE_ID) + "\",";
-  body += "\"mode\":\"" + String(electrodeMode ? "electrode" : "simulation") + "\",";
+  // Supabase schema check constraint allows only simulation|electrode,
+  // so real-sensor (ultrasonic) rows keep sending "electrode".
+  body += "\"mode\":\"" + String(ultrasonicMode ? "electrode" : "simulation") + "\",";
   body += "\"level_cm\":" + String(levelCm, 2) + ",";
   body += "\"electrode_cm\":" + String(electrodeCm, 0) + ",";
   body += "\"electrodes\":[";
   for (int i = 0; i < 5; i++) { if (i) body += ","; body += acceptedWet[i] ? "true" : "false"; }
   body += "],";
-  body += "\"fault\":" + String((electrodeMode && electrodeFault) ? "true" : "false") + ",";
+  body += "\"fault\":" + String((ultrasonicMode && ultrasonicFault) ? "true" : "false") + ",";
   body += "\"rain_mm_hr\":" + String(rainMmHr, 1) + ",";
   body += "\"blockage_pct\":" + String(blockagePct, 1) + ",";
   body += "\"inflow_l_min\":" + String(inflowLMin, 3) + ",";
@@ -233,7 +252,7 @@ void computeSimulation() {
 // recovers when rain is low; drain flow follows level+blockage physics.
 void updateAutoSensors(float dt) {
   if (!sensorAuto) return;
-  float scale = electrodeMode ? 1.0f : sqrt(max(demoSpeed, 1.0f));
+  float scale = ultrasonicMode ? 1.0f : sqrt(max(demoSpeed, 1.0f));
   unsigned long now = millis();
   if (now >= autoNextTargetMs) {
     int roll = random(0, 100);
@@ -250,45 +269,54 @@ void updateAutoSensors(float dt) {
   blockagePct = constrain(blockagePct, 0.0f, 92.0f);
 }
 
-void readElectrodes() {
-  digitalWrite(COMMON_PIN, HIGH);   // pulse excitation: anti-corrosion
-  delay(5);
-  bool wet[5];
-  for (int i = 0; i < 5; i++) wet[i] = (digitalRead(LEVEL_PINS[i]) == LOW);
-  digitalWrite(COMMON_PIN, LOW);
-
-  bool fault = false;
-  float cm = 0;
-  for (int i = 0; i < 5; i++) {
-    if (wet[i]) cm = LEVEL_CM[i];
-    else {
-      for (int j = i + 1; j < 5; j++) if (wet[j]) fault = true;
-    }
+void readUltrasonic() {
+  // HC-SR04 ping: Trig low 2 us, high 10 us, measure Echo pulse.
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+  unsigned long echoUs = pulseIn(ECHO_PIN, HIGH, 30000UL);  // ~30 ms timeout
+  float distCm = echoUs * 0.0343f / 2.0f;
+  if (echoUs == 0 || distCm < 2.0f || distCm > 30.0f) {
+    ultrasonicOk = false; ultraOkStreak = 0;
+    if (++ultraFailCount >= 10) ultrasonicFault = true;  // ~1 s of no echo
+    return;
   }
-
-  bool same = (fault == candidateFault) && (cm == candidateCm);
-  for (int i = 0; i < 5; i++) if (wet[i] != candidateWet[i]) same = false;
-  if (same) candidateCount++;
-  else {
-    candidateCm = cm; candidateFault = fault; candidateCount = 1;
-    for (int i = 0; i < 5; i++) candidateWet[i] = wet[i];
+  ultraFailCount = 0; ultraOkStreak++;
+  ultrasonicOk = true;
+  ultrasonicFault = false;
+  lastUltraOkMs = millis();
+  ultraBuf[ultraBufIdx] = distCm;
+  ultraBufIdx = (ultraBufIdx + 1) % 5;
+  if (ultraBufCount < 5) ultraBufCount++;
+  // Median of buffered distances (rejects spikes / ripples)
+  float sorted[5];
+  for (int i = 0; i < ultraBufCount; i++) sorted[i] = ultraBuf[i];
+  for (int i = 0; i < ultraBufCount; i++)
+    for (int j = i + 1; j < ultraBufCount; j++)
+      if (sorted[j] < sorted[i]) { float t = sorted[i]; sorted[i] = sorted[j]; sorted[j] = t; }
+  ultrasonicCm = sorted[ultraBufCount / 2];
+  // Auto-live: stable HC-SR04 -> live sensing feeds ML/LEDs/barrier/OLED/
+  // Supabase/dashboard, unless user manually chose Simulation this boot.
+  if (!ultrasonicMode && !manualModeOverride && ultraOkStreak >= 5) {
+    ultrasonicMode = true; autoUltrasonic = true;
+    ultraLevelInit = false; measuredRateValid = false; ultraPrevLevelMs = 0;
   }
-  if (candidateCount < 2) return;   // debounce: 2 identical reads (~1 s)
-
-  bool changed = (cm != electrodeCm) || (fault != electrodeFault);
-  for (int i = 0; i < 5; i++) acceptedWet[i] = wet[i];
-  electrodeFault = fault;
-  if (!fault && changed) {
-    unsigned long now = millis();
-    if (lastCrossMs > 0 && cm != lastCrossCm && now - lastCrossMs > 2000) {
-      measuredRateCmMin = (cm - lastCrossCm) / ((now - lastCrossMs) / 60000.0);
-      measuredRateValid = true;
-    }
-    if (cm != lastCrossCm) { lastCrossCm = cm; lastCrossMs = now; }
-    // Correct the continuous estimate at the electrode boundary
-    if (cm > electrodeCm) levelCm = max(levelCm, cm);
-    if (cm < electrodeCm) levelCm = min(levelCm, cm + 1.9f);
-    electrodeCm = cm;
+  if (!ultrasonicMode) return;  // ping also runs in sim mode for detection hint
+  float rawLevel = constrain(SENSOR_HEIGHT_CM - ultrasonicCm, 0.0f, 12.0f);
+  if (!ultraLevelInit) { levelCm = rawLevel; ultraLevelInit = true; }
+  else levelCm += 0.35f * (rawLevel - levelCm);  // smoothing
+  levelCm = constrain(levelCm, 0.0f, 12.0f);
+  // Measured rate from level change over >= 1 s windows
+  unsigned long now = millis();
+  if (ultraPrevLevelMs == 0) { ultraPrevLevelCm = levelCm; ultraPrevLevelMs = now; }
+  else if (now - ultraPrevLevelMs >= 1000) {
+    float r = (levelCm - ultraPrevLevelCm) / ((now - ultraPrevLevelMs) / 60000.0f);
+    r = constrain(r, -10.0f, 10.0f);
+    measuredRateCmMin = measuredRateValid ? (0.7f * measuredRateCmMin + 0.3f * r) : r;
+    measuredRateValid = true;
+    ultraPrevLevelCm = levelCm; ultraPrevLevelMs = now;
   }
 }
 
@@ -302,25 +330,23 @@ void tick() {
   computeSimulation();
   updatePump(dt);
 
-  if (!electrodeMode) {
+  // Ping HC-SR04 every ~100 ms in both modes (detection hint in sim
+  // mode; drives level only in ultrasonic mode). pulseIn timeout 30 ms.
+  if (now - lastUltraPingMs >= 100) {
+    lastUltraPingMs = now;
+    readUltrasonic();
+  }
+  if (!ultrasonicMode) {
     levelCm += simRateCmMin * (dt * demoSpeed) / 60.0;
     levelCm = constrain(levelCm, 0.0f, 12.0f);
     blendedRateCmMin = simRateCmMin;
   } else {
-    if (now - lastElectrodeRead >= 500) {
-      lastElectrodeRead = now;
-      readElectrodes();
-    }
-    // Estimate between electrodes, corrected at each crossing
-    if (!electrodeFault) {
-      levelCm += simRateCmMin * dt / 60.0;
-      float upper = (electrodeCm >= CRITICAL_CM) ? 12.0 : electrodeCm + 1.9;
-      levelCm = constrain(levelCm, electrodeCm, upper);
-    }
-    bool fresh = measuredRateValid && (now - lastCrossMs < 180000);
+    // Level comes from readUltrasonic(); frozen while FAULT (no echo).
+    bool fresh = measuredRateValid && (now - lastUltraOkMs < 10000);
     blendedRateCmMin = fresh ? (0.6 * measuredRateCmMin + 0.4 * simRateCmMin)
                              : simRateCmMin;
   }
+  updateLevelMarks();
 
   if (now - lastMlTick >= 250) {
     lastMlTick = now;
@@ -339,7 +365,7 @@ void tick() {
 
   if (now - lastHistoryTick >= 500) {
     lastHistoryTick = now;
-    history[historyIndex] = (electrodeMode && electrodeFault) ? -1 : levelCm;
+    history[historyIndex] = (ultrasonicMode && ultrasonicFault) ? -1 : levelCm;
     historyIndex = (historyIndex + 1) % HISTORY_SIZE;
   }
 }
@@ -366,13 +392,19 @@ void driveLeds() {
 }
 
 String statusJson() {
+  updateLevelMarks();
   String j = "{";
-  j += "\"mode\":\"" + String(electrodeMode ? "electrode" : "simulation") + "\",";
+  j += "\"mode\":\"" + String(ultrasonicMode ? "ultrasonic" : "simulation") + "\",";
   j += "\"redLed\":" + String(ledRedOn?"true":"false") + ",";
   j += "\"greenLed\":" + String(ledGreenOn?"true":"false") + ",";
   j += "\"level\":" + String(levelCm, 2) + ",";
   j += "\"electrodeCm\":" + String(electrodeCm, 0) + ",";
-  j += "\"fault\":" + String((electrodeMode && electrodeFault) ? "true" : "false") + ",";
+  j += "\"ultrasonicCm\":" + String(ultrasonicCm, 2) + ",";
+  j += "\"ultrasonicOk\":" + String(ultrasonicOk ? "true" : "false") + ",";
+  j += "\"sensorHeightCm\":15,\"autoUltrasonic\":" + String(autoUltrasonic ? "true" : "false") + ",";
+  j += "\"manualModeOverride\":" + String(manualModeOverride ? "true" : "false") + ",";
+  j += "\"lastUltraOkAgeMs\":" + String(lastUltraOkMs ? (long)(millis()-lastUltraOkMs) : -1) + ",";
+  j += "\"fault\":" + String((ultrasonicMode && ultrasonicFault) ? "true" : "false") + ",";
   j += "\"electrodes\":[";
   for (int i = 0; i < 5; i++) { if (i) j += ","; j += acceptedWet[i] ? "true" : "false"; }
   j += "],";
@@ -559,7 +591,10 @@ void oledUpdate() {
   snprintf(buf, sizeof(buf), "ML %s %.0f%% ETA%.0fM",
            floodRiskName(mlClass), mlConfidence * 100, mlMinutes);
   oledText(0, 35, buf, 1);
-  snprintf(buf, sizeof(buf), "RAIN %.0f FLOW %.2f", rainMmHr, drainLMin);
+  if (ultrasonicOk)
+    snprintf(buf, sizeof(buf), "US%.1fCM R%.0f F%.2f", ultrasonicCm, rainMmHr, drainLMin);
+  else
+    snprintf(buf, sizeof(buf), "US--CM R%.0f F%.2f", rainMmHr, drainLMin);
   oledText(0, 44, buf, 1);
   String log = !CLOUD_ENABLED ? "NOLOG" :
       (lastUploadCode == 201 ? "LOGOK" : "LOG--");
@@ -770,11 +805,21 @@ box-shadow:0 6px 16px rgba(14,124,156,.35)}
 </style></head><body data-state='SAFE'>
 <h1>🌊 FloodGuard AI</h1>
 <p class='sub'>Scientific telemetry · 30×20 cm scale-model tank · critical level 10 cm<br>
-Electrodes (real) + virtual rain/flow (simulated) + on-device neural network</p>
+Ultrasonic HC-SR04 (real, Trig D25 Echo D26 via 1k/2k divider) + virtual rain/flow (simulated) + on-device neural network</p>
 <div class='tabs'>
 <button class='tabbtn active' id='tabDash' onclick="showTab('dash')">📊 Dashboard</button>
 <button class='tabbtn' id='tabSim' onclick="showTab('sim')">🌊 Virtual Simulator</button>
 </div>
+<div class='card' id='liveUltra' style='max-width:1540px;margin:0 auto 16px;text-align:left'>
+<h3>📡 LIVE ULTRASONIC MONITORING — HC-SR04 → ESP32 ML → Supabase → dashboard</h3>
+<div class='grid grid3'>
+<div class='stat'><b id='luDist'>—</b><span>DISTANCE TO WATER</span><i>Trig D25 · Echo D26 divider</i></div>
+<div class='stat'><b id='luLevel'>—</b><span>CALCULATED LEVEL</span><i>15 cm − distance</i></div>
+<div class='stat'><b id='luOk'>—</b><span>SENSOR</span><i id='luAge'>last echo —</i></div>
+<div class='stat'><b id='luStatus'>—</b><span>STATUS</span><i id='luMode'>—</i></div>
+<div class='stat'><b id='luMl'>—</b><span>ML PREDICTION</span><i id='luMlSub'>—</i></div>
+<div class='stat'><b id='luBarrier'>—</b><span>BARRIER · SUPABASE</span><i id='luCloud'>—</i></div>
+</div><p class='cap'>Live every 500 ms. Stable echo auto-switches to Ultrasonic (real) unless you click Simulation. Rain/flow remain simulated.</p></div>
 <div class='wrap' id='dashSection'>
 
 <div class='card'><h3>Hydrology — live state</h3>
@@ -845,7 +890,10 @@ representatively (8 of 32 nodes) · output glow ∝ live probability</p>
 
 <div class='card'><h3>Controls</h3>
 <button class='ok' onclick="send('/mode?m=simulation')">Simulation</button>
-<button onclick="send('/mode?m=electrode')">Electrodes</button>
+<button onclick="send('/mode?m=ultrasonic')">Ultrasonic (real)</button>
+<p class='cap'>HC-SR04 wiring: VCC→5V rail · GND→GND · Trig→D25 · Echo→D26 via
+1k/2k divider (compulsory) · sensor face 15 cm above tank bottom, pointing down.
+Dots = level marks 2/4/6/8/10 cm derived from ultrasonic level.</p>
 <h3>Manual level (simulation, cm)</h3>
 <input type='range' min='0' max='12' step='0.1' value='3' oninput="send('/level?v='+this.value)">
 <h3>Virtual sensors — rain + flow</h3>
@@ -908,8 +956,8 @@ No relay needed. Test moves return to barrier control after 10 s.</p>
 <span id='syncInfo'>● SYNCED WITH ESP32 · waiting for first /status poll…</span>
 <span style='color:#8fa6b3'>60 FPS · requestAnimationFrame · state interpolated between 2 Hz polls</span></div>
 <canvas id='simCanvas' width='1400' height='620'></canvas>
-<p class='cap'>Virtual simulator — mirrors live ESP32 state; rain/flow simulated, electrodes real when wired ·
-tank level, electrodes, barrier, LEDs and ML readout all follow the board in real time</p>
+<p class='cap'>Virtual simulator — mirrors live ESP32 state; live HC-SR04 ultrasonic sensing (Trig D25/Echo D26), rain/flow simulated ·
+tank level, level marks, barrier, LEDs and ML readout all follow the board in real time</p>
 <div class='simctl'>
 <div class='card'><h3>Scenarios (sent to ESP32)</h3>
 <button class='ok' onclick="scenario('drizzle')">Drizzle</button>
@@ -942,7 +990,7 @@ tank level, electrodes, barrier, LEDs and ML readout all follow the board in rea
 <input id='simPumpSpeed' type='range' min='0' max='100' value='60'
  oninput="pumpSpeedSet(this.value)">
 <p class='cap' id='simOledStatus'>OLED: checking…</p>
-<p class='cap'>D23 is signal only → transistor/MOSFET/relay, pump on
+<p class='cap'>HC-SR04: VCC 5V · GND · Trig D25 · Echo D26 via 1k/2k divider · face 15 cm above tank bottom. D23 is signal only → transistor/MOSFET/relay, pump on
 separate 5V + flyback diode. OLED: VCC 3V3 · GND · SCL D22 · SDA D21.</p>
 <h3>Servo barrier (GPIO13)</h3>
 <p class='sensorAutoNote' id='simServoStatus'>Servo —°</p>
@@ -1125,19 +1173,31 @@ latestStatus=s;lastPollAt=performance.now();syncSimControls(s);
 samples++;setTxt('samples',''+samples);
 document.body.dataset.state=s.status;
 setTxt('status',s.status);
-setTxt('modeLabel','Mode: '+(s.mode=='electrode'?
-'ELECTRODES (real conductivity sensing)':'SIMULATION')+
-(s.mode=='simulation'?' · demo speed ×'+s.speed:''));
+setTxt('modeLabel','Mode: '+(s.mode=='ultrasonic'||s.mode=='electrode'?
+'ULTRASONIC HC-SR04 (real) · Trig D25 Echo D26 divider · distance '+
+(s.ultrasonicOk?s.ultrasonicCm.toFixed(1)+' cm':'—')+
+(s.ultrasonicOk?'':' · ⚠ ultrasonic not detected — check VCC 5V, GND, Trig D25, Echo D26 via 1k/2k divider')
+:'SIMULATION')+(s.mode=='simulation'?' · demo speed ×'+s.speed:''));
+setTxt('luDist',s.ultrasonicOk?s.ultrasonicCm.toFixed(2)+' cm':'no echo');
+setTxt('luLevel',s.mode=='ultrasonic'?s.level.toFixed(2)+' cm':Math.max(0,Math.min(12,15-s.ultrasonicCm)).toFixed(2)+' cm (preview)');
+setTxt('luOk',s.ultrasonicOk?'ECHO OK ✓':'NO ECHO ⚠');
+setTxt('luAge','last echo '+(s.lastUltraOkAgeMs>=0?(s.lastUltraOkAgeMs/1000).toFixed(1)+' s ago':'—'));
+setTxt('luStatus',s.status);
+setTxt('luMode',s.mode=='ultrasonic'?(s.autoUltrasonic?'ULTRASONIC (real, auto-live)':'ULTRASONIC (real)'):'SIMULATION'+(s.manualModeOverride?' (manual)':''));
+setTxt('luMl',['SAFE','WATCH','DANGER'][s.mlClass]+' '+(s.mlConfidence*100).toFixed(1)+'%');
+setTxt('luMlSub',s.mlMinutes.toFixed(1)+' min to critical');
+setTxt('luBarrier',s.barrier);
+setTxt('luCloud',!s.cloud?'cloud OFF':(!s.wifi?'Wi-Fi connecting':(s.uploadCode==201?'LOGGING ✓':'HTTP '+s.uploadCode)));
 for(let i=0;i<5;i++){let cn='dot'+(s.electrodes[i]?' wet':'');
 if($('e'+i).className!==cn)$('e'+i).className=cn;}
 setTxt('barrier',s.barrier+(s.override!='auto'?' ('+s.override+')':''));
 setTxt('dangerSec',s.dangerSec+' s');
-let mono=true,seenDry=false;
-for(let i=0;i<5;i++){if(!s.electrodes[i])seenDry=true;else if(seenDry)mono=false;}
-setTxt('quality',s.fault?'FAULT':(mono?'VALID':'CHECK'));
-$('quality').style.color=s.fault?'var(--fault)':(mono?'var(--safe)':'var(--watch)');
-setTxt('qualitySub',s.mode=='electrode'?
-(mono?'electrode pattern monotone':'non-monotone pattern'):'simulated level source');
+setTxt('quality',s.fault?'FAULT':'VALID');
+$('quality').style.color=s.fault?'var(--fault)':'var(--safe)';
+setTxt('qualitySub',(s.mode=='ultrasonic'||s.mode=='electrode')?
+(s.ultrasonicOk?'HC-SR04 echo OK · '+s.ultrasonicCm.toFixed(1)+' cm to water'
+:'⚠ ultrasonic not detected — check Trig D25 / Echo D26 divider / 5V')
+:'simulated level source');
 setTxt('cloud',!s.cloud?'OFF (no config)':
 (!s.wifi?'Wi-Fi connecting':(s.uploadCode==201?'LOGGING ✓':'HTTP '+s.uploadCode)));
 if(s.uptimeSec!==undefined){let u=s.uptimeSec;
@@ -1173,9 +1233,10 @@ for(let i=0;i<3;i++)D.prob[i]+=(T.prob[i]-D.prob[i])*k;}
 let d=D||{level:s.level,rate:s.rate,risk:s.risk,peak:s.peak,
 mlMinutes:s.mlMinutes,conf:s.mlConfidence,prob:s.mlProb,
 inflow:s.inflow,drain:s.drainFlow};
-setTxt('level',s.fault?'Electrode fault — check wiring':
-'Level '+d.level.toFixed(2)+' cm'+(s.mode=='electrode'?
-' (electrode '+s.electrodeCm+' cm)':' (simulated)'));
+setTxt('level',s.fault?'Ultrasonic fault — no echo, check wiring':
+'Level '+d.level.toFixed(2)+' cm'+((s.mode=='ultrasonic'||s.mode=='electrode')?
+' (HC-SR04, '+(s.ultrasonicOk?s.ultrasonicCm.toFixed(1)+' cm to water':'no echo')+')'
+:' (simulated)'));
 setTxt('risk',''+Math.round(d.risk));
 setTxt('rate',(d.rate>=0?'+':'')+d.rate.toFixed(2)+' cm/min');
 setTxt('rateMm',(d.rate*10>=0?'+':'')+(d.rate*10).toFixed(1)+' mm/min');
@@ -1364,15 +1425,28 @@ x.moveTo(tx-(cm%2?8:14),y);x.lineTo(tx,y);x.stroke();
 x.fillStyle=cm==10?'#f472b6':'#8fa6b3';x.fillText(cm,tx-18,y+3);}
 x.textAlign='center';x.fillStyle='#bae6fd';x.font='bold 14px monospace';
 x.fillText('TANK 30×20 cm · '+dispLevel.toFixed(2)+' cm',tx+tw/2,bot+26);
-// electrodes 2..10 cm, GPIO labels
-let gpios=[32,33,25,26,27];
+// level marks 2..10 cm derived from ultrasonic level + HC-SR04 sensor
 for(let i=0;i<5;i++){let cm=2+i*2,y=bot-cm*pxCm;
 let wet=s.electrodes?s.electrodes[i]:(dispLevel>=cm);
 x.fillStyle=wet?'#38bdf8':'#475569';
 rr(x,tx+tw-34,y-5,30,10,4);x.fill();
 if(wet){x.shadowColor='#38bdf8';x.shadowBlur=14;x.fill();x.shadowBlur=0;}
 x.fillStyle=wet?'#e0f2fe':'#7e97a6';x.textAlign='left';x.font='11px monospace';
-x.fillText(cm+'cm GPIO'+gpios[i],tx+tw+8,y+3);}
+x.fillText(cm+'cm mark',tx+tw+8,y+3);}
+// HC-SR04 above tank (face 15cm above bottom = 3cm above 12cm ruler top)
+let usY=bot-15*pxCm,usX=tx+tw/2;
+x.fillStyle='#1e3a4c';rr(x,usX-52,usY-26,104,26,6);x.fill();
+x.strokeStyle='#38bdf8';x.strokeRect(usX-52,usY-26,104,26);
+[-26,26].forEach(o=>{x.beginPath();x.arc(usX+o,usY-13,10,0,7);
+x.fillStyle='#0ea5e9';x.fill();x.fillStyle='#082f49';
+x.beginPath();x.arc(usX+o,usY-13,5,0,7);x.fill();});
+x.fillStyle='#bae6fd';x.font='bold 11px monospace';x.textAlign='center';
+x.fillText('HC-SR04 Trig D25 Echo D26',usX,usY-34);
+x.strokeStyle=s.ultrasonicOk?'rgba(56,189,248,.75)':'rgba(248,113,113,.6)';
+x.setLineDash([5,5]);x.beginPath();x.moveTo(usX,usY);x.lineTo(usX-34,lvlY);
+x.moveTo(usX,usY);x.lineTo(usX+34,lvlY);x.stroke();x.setLineDash([]);
+x.fillStyle=s.ultrasonicOk?'#7dd3fc':'#f87171';x.font='11px monospace';
+x.fillText(s.ultrasonicOk?('echo '+s.ultrasonicCm.toFixed(1)+' cm'):'no echo',usX+86,(usY+lvlY)/2);
 // drain pipe, flow dashes, blockage debris, bucket
 x.fillStyle='#33566b';x.fillRect(tx+tw,bot-26,74,20);
 let drainSpd=s.drainFlow*160;
@@ -1465,7 +1539,7 @@ x.moveTo(d.x,d.y);x.lineTo(d.x-4,d.y+d.l);}
 x.stroke();x.lineWidth=1;
 
 // Hyper-realistic layer (ported look: overpass, volumetric light, signal tower,
-// OLED cutaway, electrode pulses, splashes, spray, wet reflections)
+// OLED cutaway, level-mark pulses, splashes, spray, wet reflections)
 function drawHyper(x,s,dt,tx,ty,tw,th,bot,lvlY,ex,ey,pivX,pivY,roadY){
 let t=simT,dark=Math.min(1,s.rain/110);
 // concrete overpass across road side
@@ -1485,13 +1559,12 @@ x.strokeStyle='rgba(224,242,254,.85)';x.lineWidth=2;x.beginPath();
 for(let px=0;px<=tw;px+=8){let wy=lvlY+Math.sin(px*.045+t*2.4)*2.2+Math.sin(px*.013-t*1.6)*1.6;px?x.lineTo(tx+px,wy):x.moveTo(tx+px,wy);}x.stroke();x.lineWidth=1;
 x.strokeStyle='rgba(125,211,252,.28)';for(let i=0;i<12;i++){let cx=tx+24+((i*67+t*18)%(tw-48)),cy=lvlY+26+(i*29)%Math.max(20,bot-lvlY-40);
 if(cy<bot-8){x.beginPath();x.ellipse(cx,cy,16+(i%4)*6,4,0,0,7);x.stroke();}}
-// electrode pulse rings from wet electrodes
-let gp=[32,33,25,26,27];
+// pulse rings from reached level marks (derived from ultrasonic level)
 for(let i=0;i<5;i++){let cm=2+i*2,y=bot-cm*(th/12),wet=s.electrodes?s.electrodes[i]:(dispLevel>=cm);
 if(wet){let ph=(t*.7+i*.18)%1;x.strokeStyle='rgba(56,189,248,'+(.55*(1-ph))+')';x.lineWidth=2;
 x.beginPath();x.arc(tx+tw-19,y,8+ph*30,0,7);x.stroke();x.lineWidth=1;}}
 x.fillStyle='#7dd3fc';x.font='11px monospace';x.textAlign='left';
-x.fillText('ELECTRODES GPIO 32·33·25·26·27',tx,ty-12);
+x.fillText('HC-SR04 TRIG D25 · ECHO D26 DIVIDER · FACE 15CM',tx,ty-12);
 // traffic signal tower beside barrier
 let sx=pivX+178,sy=roadY-34;x.fillStyle='#111827';rr(x,sx,sy-150,42,118,9);x.fill();
 x.strokeStyle='#475569';x.strokeRect(sx,sy-150,42,118);x.fillStyle='#334155';x.fillRect(sx+17,sy-32,8,32);
@@ -1527,7 +1600,7 @@ x.strokeStyle='rgba(56,189,248,.65)';x.lineWidth=2;[[18,116,1,1],[1382,116,-1,1]
 x.beginPath();x.moveTo(c[0]+26*c[2],c[1]);x.lineTo(c[0],c[1]);x.lineTo(c[0],c[1]+26*c[3]);x.stroke();});x.lineWidth=1;
 x.fillStyle='rgba(2,6,23,.62)';rr(x,820,556,562,42,9);x.fill();
 x.fillStyle='#bae6fd';x.font='11px monospace';x.textAlign='center';
-x.fillText('HYPER-REALISTIC · critical 10 cm · electrodes real when wired',1101,573);
+x.fillText('HYPER-REALISTIC · critical 10 cm · ultrasonic real when wired',1101,573);
 x.fillStyle='#8fa6b3';x.fillText('rain/flow simulated · ML MLP 100M synthetic · 98.31% held-out synthetic',1101,589);
 // vignette
 let vg=x.createRadialGradient(700,310,320,700,310,860);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.42)');
@@ -1565,13 +1638,19 @@ void handleStatus() { server.send(200, "application/json", statusJson()); }
 
 void handleMode() {
   String m = server.hasArg("m") ? server.arg("m") : "simulation";
-  electrodeMode = (m == "electrode");
-  if (electrodeMode) { levelCm = electrodeCm; lastCrossMs = 0; measuredRateValid = false; }
+  ultrasonicMode = (m == "ultrasonic" || m == "electrode");  // electrode = legacy alias
+  manualModeOverride = !ultrasonicMode;  // Simulation click respected till reboot
+  if (ultrasonicMode) autoUltrasonic = false;
+  if (ultrasonicMode) {
+    ultraFailCount = 0; ultrasonicFault = false;
+    ultraLevelInit = false; measuredRateValid = false; ultraPrevLevelMs = 0;
+    ultraBufCount = 0; ultraBufIdx = 0;
+  }
   server.send(200, "text/plain", "ok");
 }
 void handleLevel() {
   if (server.hasArg("v")) {
-    electrodeMode = false;
+    ultrasonicMode = false; manualModeOverride = true;
     levelCm = constrain(server.arg("v").toFloat(), 0.0f, 12.0f);
   }
   server.send(200, "text/plain", "ok");
@@ -1691,9 +1770,9 @@ void setup() {
   servoDeg = servoTargetDeg = servoOpenDeg;
   servoWriteDeg(servoDeg);
   oledInit();                        // optional; absent OLED is fine
-  pinMode(COMMON_PIN, OUTPUT);
-  digitalWrite(COMMON_PIN, LOW);
-  for (int i = 0; i < 5; i++) pinMode(LEVEL_PINS[i], INPUT_PULLUP);
+  pinMode(TRIG_PIN, OUTPUT);
+  digitalWrite(TRIG_PIN, LOW);
+  pinMode(ECHO_PIN, INPUT_PULLDOWN);  // Echo via 1k/2k divider (~3.3V max); pulldown = clean no-echo if unwired
   for (int i = 0; i < HISTORY_SIZE; i++) history[i] = levelCm;
 
   WiFi.mode(WIFI_AP_STA);  // local hotspot + home Wi-Fi for Supabase
@@ -1702,7 +1781,7 @@ void setup() {
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   Serial.println("Connecting to home Wi-Fi for Supabase logging...");
 #endif
-  Serial.println("FloodGuard electrodes + simulation + ML dashboard");
+  Serial.println("FloodGuard HC-SR04 ultrasonic + simulation + ML dashboard");
   Serial.print("Network: "); Serial.println(AP_SSID);
   Serial.print("Open: http://"); Serial.println(WiFi.softAPIP());
   // Same-WiFi access: dashboard also answers at floodguard.local
