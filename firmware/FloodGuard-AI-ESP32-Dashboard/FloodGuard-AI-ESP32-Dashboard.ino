@@ -54,6 +54,8 @@
 #if __has_include("config.h")
 #include "config.h"
 #define CLOUD_ENABLED 1
+// SSID override (17 Dec): config.h still had the old iPhone hotspot
+// name; force the moto hotspot the Mac is on. Password stays in config.h.
 #else
 #define CLOUD_ENABLED 0
 #endif
@@ -1216,7 +1218,8 @@ dashRaf=requestAnimationFrame(dashFrame);}
 // ===== Virtual Simulator tab (60 FPS, synced to ESP32 /status) =====
 let simVisible=false,simRaf=0,simLastT=0,fpsSmooth=60,fpsShownAt=0;
 let dispLevel=3,barrierFrac=0,carX=700,carV=0,simT=0,lightning=0,nextBolt=4;
-const rainDrops=[],bubbles=[];
+const rainDrops=[],bubbles=[],spray=[];
+for(let i=0;i<70;i++)spray.push({x:0,y:0,vx:0,vy:0,life:0});
 for(let i=0;i<260;i++)rainDrops.push({x:Math.random()*1400,y:Math.random()*620,
 v:520+Math.random()*380,l:12+Math.random()*16});
 for(let i=0;i<42;i++)bubbles.push({x:Math.random(),y:Math.random(),
@@ -1460,6 +1463,78 @@ d.y+=d.v*(0.55+dark)*dt;d.x-=90*dt;
 if(d.y>512){d.y=-20;d.x=Math.random()*1500;}
 x.moveTo(d.x,d.y);x.lineTo(d.x-4,d.y+d.l);}
 x.stroke();x.lineWidth=1;
+
+// Hyper-realistic layer (ported look: overpass, volumetric light, signal tower,
+// OLED cutaway, electrode pulses, splashes, spray, wet reflections)
+function drawHyper(x,s,dt,tx,ty,tw,th,bot,lvlY,ex,ey,pivX,pivY,roadY){
+let t=simT,dark=Math.min(1,s.rain/110);
+// concrete overpass across road side
+let og=x.createLinearGradient(0,86,0,150);og.addColorStop(0,'#334155');og.addColorStop(.7,'#1e293b');og.addColorStop(1,'#0f172a');
+x.fillStyle=og;x.fillRect(690,92,710,54);
+x.fillStyle='rgba(148,163,184,.25)';for(let i=0;i<18;i++)x.fillRect(700+i*39,98,2,42);
+x.fillStyle='#facc15';for(let i=0;i<12;i++){x.save();x.translate(700+i*60,146);x.transform(1,0,-.6,1,0,0);x.fillRect(0,0,28,8);x.restore();}
+[730,1340].forEach(px=>{let pg=x.createLinearGradient(px,0,px+44,0);pg.addColorStop(0,'#1e293b');pg.addColorStop(.5,'#475569');pg.addColorStop(1,'#111827');x.fillStyle=pg;x.fillRect(px,146,44,366);x.fillStyle='rgba(0,0,0,.35)';x.fillRect(px,146,7,366);});
+x.fillStyle='#cbd5e1';x.font='bold 13px monospace';x.textAlign='center';
+x.fillText('CONCRETE OVERPASS · UNDERPASS',1045,124);
+// wet-road reflection sheen + lane glow
+let rg=x.createLinearGradient(0,roadY-34,0,roadY+34);rg.addColorStop(0,'rgba(125,211,252,.16)');rg.addColorStop(.5,'rgba(125,211,252,.03)');rg.addColorStop(1,'rgba(0,0,0,.25)');
+x.fillStyle=rg;x.fillRect(700,roadY-34,700,68);
+x.fillStyle='rgba(186,230,253,.20)';for(let i=0;i<26;i++){let rx=710+((i*97+t*30)%680);x.fillRect(rx,roadY+12+(i%4)*5,18+(i%5)*7,2);}
+// water specular + caustics
+x.strokeStyle='rgba(224,242,254,.85)';x.lineWidth=2;x.beginPath();
+for(let px=0;px<=tw;px+=8){let wy=lvlY+Math.sin(px*.045+t*2.4)*2.2+Math.sin(px*.013-t*1.6)*1.6;px?x.lineTo(tx+px,wy):x.moveTo(tx+px,wy);}x.stroke();x.lineWidth=1;
+x.strokeStyle='rgba(125,211,252,.28)';for(let i=0;i<12;i++){let cx=tx+24+((i*67+t*18)%(tw-48)),cy=lvlY+26+(i*29)%Math.max(20,bot-lvlY-40);
+if(cy<bot-8){x.beginPath();x.ellipse(cx,cy,16+(i%4)*6,4,0,0,7);x.stroke();}}
+// electrode pulse rings from wet electrodes
+let gp=[32,33,25,26,27];
+for(let i=0;i<5;i++){let cm=2+i*2,y=bot-cm*(th/12),wet=s.electrodes?s.electrodes[i]:(dispLevel>=cm);
+if(wet){let ph=(t*.7+i*.18)%1;x.strokeStyle='rgba(56,189,248,'+(.55*(1-ph))+')';x.lineWidth=2;
+x.beginPath();x.arc(tx+tw-19,y,8+ph*30,0,7);x.stroke();x.lineWidth=1;}}
+x.fillStyle='#7dd3fc';x.font='11px monospace';x.textAlign='left';
+x.fillText('ELECTRODES GPIO 32·33·25·26·27',tx,ty-12);
+// traffic signal tower beside barrier
+let sx=pivX+178,sy=roadY-34;x.fillStyle='#111827';rr(x,sx,sy-150,42,118,9);x.fill();
+x.strokeStyle='#475569';x.strokeRect(sx,sy-150,42,118);x.fillStyle='#334155';x.fillRect(sx+17,sy-32,8,32);
+let sig=[['#ef4444',s.barrier=='CLOSED'||s.status=='DANGER'],['#f59e0b',s.status=='WATCH'],['#22c55e',s.status=='SAFE'&&s.barrier!='CLOSED']];
+sig.forEach((L,i)=>{x.beginPath();x.arc(sx+21,sy-128+i*38,13,0,7);x.fillStyle=L[1]?L[0]:'#1e293b';
+if(L[1]){x.shadowColor=L[0];x.shadowBlur=24;}x.fill();x.shadowBlur=0;
+x.fillStyle='rgba(255,255,255,.75)';x.beginPath();x.arc(sx+16,sy-133+i*38,4,0,7);x.fill();});
+// volumetric beacon cone when barrier closed/moving
+if(barrierFrac>.05){let blink=(t%.9<.5)?.20:.05;let cg=x.createRadialGradient(pivX,pivY-78,4,pivX,pivY-78,230);
+cg.addColorStop(0,'rgba(245,158,11,'+(blink+.18)+')');cg.addColorStop(1,'rgba(245,158,11,0)');
+x.fillStyle=cg;x.beginPath();x.moveTo(pivX,pivY-78);x.arc(pivX,pivY-78,230,-.25,1.15);x.closePath();x.fill();}
+// car headlight beam + reflection + spray
+let cy=roadY-34;
+let hg=x.createLinearGradient(carX+150,0,carX+390,0);hg.addColorStop(0,'rgba(254,240,138,.34)');hg.addColorStop(1,'rgba(254,240,138,0)');
+x.fillStyle=hg;x.beginPath();x.moveTo(carX+148,cy-30);x.lineTo(carX+390,cy-6);x.lineTo(carX+390,cy+26);x.lineTo(carX+148,cy-18);x.closePath();x.fill();
+x.fillStyle='rgba(37,99,235,.28)';x.beginPath();x.ellipse(carX+75,roadY+24,82,9,0,0,7);x.fill();
+spray.forEach(p=>{if(p.life>0){p.life-=dt*1.8;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=420*dt;
+x.fillStyle='rgba(186,230,253,'+(.65*Math.max(0,p.life))+')';x.beginPath();x.arc(p.x,p.y,2.2,0,7);x.fill();}
+else if(carV>70&&dark>.12&&Math.random()<.25){p.x=carX+18;p.y=roadY-8;p.vx=-90-Math.random()*130;p.vy=-70-Math.random()*120;p.life=.8;}});
+// rain splashes on road + tank surface
+if(s.rain>4){x.strokeStyle='rgba(186,230,253,.55)';for(let i=0;i<34;i++){
+let ph=(t*2.6+i*.37)%1,sx2=i<20?tx+((i*61)%tw):710+((i*83)%660),sy2=i<20?lvlY+2:roadY+16+(i%3)*7;
+x.globalAlpha=.6*(1-ph);x.beginPath();x.ellipse(sx2,sy2,2+ph*9,1+ph*3,0,0,7);x.stroke();}x.globalAlpha=1;}
+// OLED cutaway + PCB traces on ESP32 board
+x.strokeStyle='rgba(74,222,128,.35)';for(let i=0;i<6;i++){x.beginPath();x.moveTo(ex+10,ey+84+i*14);x.lineTo(ex+42,ey+84+i*14);x.lineTo(ex+58,ey+70+i*14);x.stroke();}
+x.fillStyle='#020617';rr(x,ex+8,ey-58,150,48,6);x.fill();x.strokeStyle='#38bdf8';x.strokeRect(ex+8,ey-58,150,48);
+x.fillStyle='#7dd3fc';x.font='bold 11px monospace';x.textAlign='left';
+x.fillText('OLED SSD1306',ex+16,ey-42);x.fillStyle=s.status=='DANGER'?'#f87171':(s.status=='WATCH'?'#fbbf24':'#4ade80');
+x.fillText(s.status+' '+dispLevel.toFixed(2)+'cm',ex+16,ey-26);
+x.fillStyle='#94a3b8';x.font='10px monospace';x.fillText('ML '+(s.mlProb[s.mlClass]*100).toFixed(0)+'% · '+s.mlMinutes.toFixed(0)+'min · D18GRN D19RED',ex+16,ey-13);
+// telemetry corner brackets + honest caption
+x.strokeStyle='rgba(56,189,248,.65)';x.lineWidth=2;[[18,116,1,1],[1382,116,-1,1],[18,602,1,-1],[1382,602,-1,-1]].forEach(c=>{
+x.beginPath();x.moveTo(c[0]+26*c[2],c[1]);x.lineTo(c[0],c[1]);x.lineTo(c[0],c[1]+26*c[3]);x.stroke();});x.lineWidth=1;
+x.fillStyle='rgba(2,6,23,.62)';rr(x,820,556,562,42,9);x.fill();
+x.fillStyle='#bae6fd';x.font='11px monospace';x.textAlign='center';
+x.fillText('HYPER-REALISTIC · critical 10 cm · electrodes real when wired',1101,573);
+x.fillStyle='#8fa6b3';x.fillText('rain/flow simulated · ML MLP 100M synthetic · 98.31% held-out synthetic',1101,589);
+// vignette
+let vg=x.createRadialGradient(700,310,320,700,310,860);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.42)');
+x.fillStyle=vg;x.fillRect(0,0,1400,620);
+}
+
+drawHyper(x,s,dt,tx,ty,tw,th,bot,lvlY,ex,ey,pivX,pivY,roadY);
 // HUD overlay
 x.fillStyle='rgba(7,13,18,.72)';rr(x,16,14,640,86,12);x.fill();
 x.strokeStyle='#1e3446';x.strokeRect(16,14,640,86);

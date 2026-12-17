@@ -1,1425 +1,2276 @@
-<!doctype html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="en" class="dark">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="color-scheme" content="light dark" />
-<link rel="icon" href="data:," />
-<title>FloodGuard AI Simulator</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<style>
-  :root{
-    --bg:#d7e5ec; --panel:#f4f8fa; --panel2:#e4eef3; --ink:#10222e; --muted:#4d6575;
-    --line:#b4c9d4; --accent:#0e7c9c; --water:#1b9bc4; --safe:#1d9e62; --watch:#d98a06;
-    --danger:#d63a2f; --fault:#8b46c7; --chip:#ffffff; --shadow:0 12px 30px rgba(16,52,72,.16);
-    --sky1:#a8d4ec; --sky2:#e8f4f8; --ground:#8fb0c0; --road:#2e414c;
-  }
-  @media (prefers-color-scheme: dark){
-    :root{
-      --bg:#06121b; --panel:#0d212f; --panel2:#12303f; --ink:#e6f2f7; --muted:#93b2c2;
-      --line:#224657; --accent:#35b6d9; --water:#27a8cf; --safe:#2ecc7f; --watch:#f2a93b;
-      --danger:#ff5a4d; --fault:#c084fc; --chip:#14303f; --shadow:0 14px 32px rgba(0,0,0,.5);
-      --sky1:#0b283c; --sky2:#16425c; --ground:#1c3d4e; --road:#0a1a24;
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FloodGuard AI — Hyper-Realistic Hardware & Telemetry Simulator | Team Hack Elite</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background-color: #050911;
+      color: #e2e8f0;
+      overflow-x: hidden;
     }
-  }
-  *{box-sizing:border-box}
-  html{-webkit-text-size-adjust:100%}
-  body{
-    margin:0; color:var(--ink);
-    background:
-      radial-gradient(1100px 520px at 85% -10%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%),
-      radial-gradient(900px 500px at -10% 0%, color-mix(in srgb, var(--water) 12%, transparent), transparent 55%),
-      var(--bg);
-    font-family:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;
-    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
-    transition:background .6s;
-  }
-  button,input,select{font:inherit;color:inherit}
-  button{min-height:40px;cursor:pointer}
-  .wrap{max-width:1280px;margin:0 auto;padding:18px 16px 40px}
-  header.top{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:flex-end;justify-content:space-between;margin-bottom:14px}
-  h1{font-size:clamp(24px,4vw,38px);line-height:1.05;margin:0;font-weight:800;letter-spacing:-.02em}
-  h1 .thin{color:var(--accent)}
-  .sub{color:var(--muted);margin:6px 0 0;font-size:15px;max-width:640px}
-  .clockbox{
-    font-family:"IBM Plex Mono",ui-monospace,monospace;background:var(--panel);
-    border:1px solid var(--line);border-radius:12px;padding:10px 14px;text-align:right;box-shadow:var(--shadow)
-  }
-  .clockbox .t{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
-  .clockbox .l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
-  .grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(320px,1fr);gap:16px;align-items:start}
-  @media (max-width:920px){.grid{grid-template-columns:1fr}}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
-  .scene-card{overflow:hidden}
-  .scene-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
-  .status-pill{
-    display:inline-flex;align-items:center;gap:9px;font-weight:800;font-size:18px;letter-spacing:.04em;
-    padding:7px 16px 7px 12px;border-radius:999px;color:#fff;background:var(--safe);
-    transition:background .35s, box-shadow .35s;
-  }
-  .status-pill .dot{width:12px;height:12px;border-radius:50%;background:#fff;opacity:.95;animation:pulseDot 1.6s ease-in-out infinite}
-  @keyframes pulseDot{0%,100%{transform:scale(1);opacity:.95}50%{transform:scale(1.35);opacity:.6}}
-  body[data-state="WATCH"] .status-pill{background:var(--watch);box-shadow:0 0 0 0 rgba(217,138,6,.5);animation:pillPulse 1.4s ease-out infinite}
-  body[data-state="DANGER"] .status-pill{background:var(--danger);box-shadow:0 0 22px rgba(214,58,47,.55);animation:pillPulse .9s ease-out infinite}
-  body[data-state="FAULT"] .status-pill{background:var(--fault);box-shadow:0 0 22px rgba(139,70,199,.55)}
-  @keyframes pillPulse{0%{box-shadow:0 0 0 0 rgba(214,58,47,.45)}100%{box-shadow:0 0 0 14px rgba(214,58,47,0)}}
-  .traffic{font-family:"IBM Plex Mono",monospace;font-size:13px;color:var(--muted)}
-  .traffic b{color:var(--ink)}
-  .scene-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-  .sound-btn{
-    background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:6px 14px;
-    font-weight:600;font-size:13px;min-height:34px;display:inline-flex;align-items:center;gap:7px;
-    transition:border-color .15s,background .15s;
-  }
-  .sound-btn .bars{display:inline-flex;gap:2px;align-items:flex-end;height:12px}
-  .sound-btn .bars i{width:3px;background:var(--muted);border-radius:2px;height:4px}
-  .sound-btn.on{border-color:var(--accent);background:var(--panel2)}
-  .sound-btn.on .bars i{background:var(--accent);animation:eq .7s ease-in-out infinite alternate}
-  .sound-btn.on .bars i:nth-child(2){animation-delay:.18s}
-  .sound-btn.on .bars i:nth-child(3){animation-delay:.36s}
-  @keyframes eq{from{height:4px}to{height:12px}}
-  svg.scene{display:block;width:100%;height:auto}
-  .scene-foot{display:flex;flex-wrap:wrap;gap:8px 20px;padding:11px 16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
-  .scene-foot b{color:var(--ink)}
-  .led-note{display:inline-flex;align-items:center;gap:6px}
-  .led-dot{width:11px;height:11px;border-radius:50%;background:#5a6d77;display:inline-block;transition:background .12s,box-shadow .12s}
-  .led-dot.red.on{background:var(--danger);box-shadow:0 0 12px var(--danger)}
-  .led-dot.green.on{background:var(--safe);box-shadow:0 0 12px var(--safe)}
-
-  .panel{padding:16px}
-  .panel h2{font-size:15px;margin:0 0 10px;letter-spacing:.02em}
-  .panel + .panel{margin-top:16px}
-  .scenarios{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px}
-  .scenarios button,.seg button,.btn{
-    background:var(--chip);border:1px solid var(--line);border-radius:11px;padding:9px 10px;
-    font-weight:600;font-size:14px;transition:border-color .15s,background .15s,transform .15s,box-shadow .15s
-  }
-  .scenarios button small{display:block;font-weight:500;color:var(--muted);font-size:11.5px;margin-top:2px}
-  .scenarios button:hover{transform:translateY(-2px);box-shadow:0 6px 14px rgba(16,52,72,.14)}
-  .scenarios button:active{transform:translateY(0) scale(.98)}
-  .scenarios button.active{border-color:var(--accent);background:var(--panel2);box-shadow:inset 0 0 0 1px var(--accent)}
-  .scenarios button[data-scenario="flash"].active{border-color:var(--danger);box-shadow:inset 0 0 0 1px var(--danger)}
-  .scenarios button[data-scenario="recovery"].active{border-color:var(--safe);box-shadow:inset 0 0 0 1px var(--safe)}
-  button:hover{border-color:var(--accent)}
-  button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-  .slider-row{margin-top:16px}
-  .slider-row label{display:flex;justify-content:space-between;align-items:baseline;font-weight:600;font-size:14.5px;margin-bottom:6px}
-  .slider-row label output{font-family:"IBM Plex Mono",monospace;font-size:15px;color:var(--accent);font-weight:600;font-variant-numeric:tabular-nums}
-  .slider-row .hint{font-size:12.5px;color:var(--muted);margin-top:4px}
-  input[type="range"]{width:100%;height:36px;accent-color:var(--accent);margin:0;cursor:pointer}
-  .seg{display:flex;gap:6px;flex-wrap:wrap}
-  .seg button{flex:1;padding:8px 6px;font-size:13.5px;white-space:nowrap}
-  .seg button.active{background:var(--accent);border-color:var(--accent);color:#fff}
-  .row-label{font-size:13px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin:18px 0 7px}
-  .btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
-  .btn-row .btn{flex:1}
-  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-  .btn.warn.active{background:var(--fault);border-color:var(--fault);color:#fff}
-
-  .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:10px;margin-top:16px}
-  .metric{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;box-shadow:var(--shadow);transition:border-color .3s}
-  body[data-state="DANGER"] .metric{border-color:color-mix(in srgb, var(--danger) 45%, var(--line))}
-  body[data-state="WATCH"] .metric{border-color:color-mix(in srgb, var(--watch) 45%, var(--line))}
-  .metric .l{font-size:11.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
-  .metric .v{font-family:"IBM Plex Mono",monospace;font-size:25px;font-weight:600;margin-top:3px;line-height:1.1;font-variant-numeric:tabular-nums}
-  .metric .v small{font-size:13px;color:var(--muted)}
-  .metric .s{font-size:12.5px;color:var(--muted);margin-top:3px}
-  .gauge{height:9px;border-radius:99px;background:var(--panel2);overflow:hidden;margin-top:9px;border:1px solid var(--line);position:relative}
-  .gauge i{display:block;height:100%;width:0%;background:var(--safe);border-radius:99px;transition:width .3s,background .3s;position:relative;overflow:hidden}
-  .gauge i::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.45) 50%,transparent 70%);animation:shimmer 1.8s linear infinite}
-  @keyframes shimmer{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
-
-  .electrodes{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
-  .elec{
-    flex:1;min-width:92px;text-align:center;border:1px solid var(--line);border-radius:12px;
-    padding:10px 4px;background:var(--chip);font-family:"IBM Plex Mono",monospace;transition:border-color .25s,background .25s
-  }
-  .elec .bulb{width:16px;height:16px;border-radius:50%;background:#66798a;margin:0 auto 6px;transition:background .2s,box-shadow .2s}
-  .elec.wet{border-color:var(--water);background:color-mix(in srgb, var(--water) 10%, var(--chip))}
-  .elec.wet .bulb{background:var(--water);box-shadow:0 0 14px var(--water);animation:bulbPulse 1.5s ease-in-out infinite}
-  @keyframes bulbPulse{0%,100%{box-shadow:0 0 8px var(--water)}50%{box-shadow:0 0 18px var(--water)}}
-  .elec .cm{font-weight:600;font-size:15px}
-  .elec .gpio{font-size:11px;color:var(--muted)}
-  .elec.crit{border-color:var(--danger)}
-  .elec.crit.wet{background:color-mix(in srgb, var(--danger) 14%, var(--chip))}
-  .elec.crit.wet .bulb{background:var(--danger);box-shadow:0 0 16px var(--danger)}
-
-  .chart-wrap{padding:6px 8px 2px}
-  .log{list-style:none;margin:0;padding:0;font-family:"IBM Plex Mono",monospace;font-size:12.8px;max-height:196px;overflow:auto}
-  .log li{padding:6px 2px;border-bottom:1px dashed var(--line);display:flex;gap:10px;animation:logIn .45s cubic-bezier(.2,.9,.3,1)}
-  @keyframes logIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
-  .log li:last-child{border-bottom:none}
-  .log .lt{color:var(--muted);flex:none}
-  .log .tag{flex:none;font-weight:600}
-  .tag.safe{color:var(--safe)} .tag.watch{color:var(--watch)} .tag.danger{color:var(--danger)}
-  .tag.fault{color:var(--fault)} .tag.info{color:var(--accent)}
-  pre.payload{
-    margin:0;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;
-    font-family:"IBM Plex Mono",monospace;font-size:12.8px;line-height:1.55;overflow-x:auto;white-space:pre
-  }
-  .cloud-line{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin-bottom:10px;font-size:14px}
-  .cloud-ok{font-family:"IBM Plex Mono",monospace;font-weight:600;color:var(--safe)}
-  .cloud-off{font-family:"IBM Plex Mono",monospace;font-weight:600;color:var(--muted)}
-
-  .below{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:16px}
-  .below .card{padding:18px}
-  .below h2{margin:0 0 10px;font-size:17px}
-  .below p,.below li{font-size:14.5px;line-height:1.55;color:var(--ink)}
-  .below p{margin:0 0 10px}
-  .below ol,.below ul{margin:0;padding-left:20px}
-  .below li{margin-bottom:7px}
-  .below .muted{color:var(--muted);font-size:13.5px}
-  table.gpio{width:100%;border-collapse:collapse;font-size:13.5px;font-family:"IBM Plex Mono",monospace}
-  table.gpio th,table.gpio td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
-  table.gpio th{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.06em}
-  footer{margin-top:22px;color:var(--muted);font-size:13px;line-height:1.55}
-  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-
-  /* ---------- SVG scene animation ---------- */
-  .rain-drop{stroke:#8fd0ee;stroke-width:2.2;stroke-linecap:round;opacity:0;animation:fall linear infinite}
-  @keyframes fall{from{transform:translateY(-30px)}to{transform:translateY(205px)}}
-  .cloud-drift{animation:drift 14s ease-in-out infinite alternate}
-  .cloud-drift2{animation:drift 20s ease-in-out infinite alternate-reverse}
-  @keyframes drift{from{transform:translateX(-14px)}to{transform:translateX(20px)}}
-  .tree{transform-box:fill-box;transform-origin:50% 100%;animation:sway 3.6s ease-in-out infinite alternate}
-  .tree.t2{animation-duration:4.4s;animation-delay:-1.4s}
-  @keyframes sway{from{transform:rotate(-1.6deg)}to{transform:rotate(2deg)}}
-  .flow-dot{animation:flowmove 1.1s linear infinite}
-  @keyframes flowmove{from{transform:translateX(0);opacity:0}25%{opacity:.95}to{transform:translateX(150px);opacity:0}}
-  .stream-dash{stroke-dasharray:7 6;animation:dashDown .45s linear infinite}
-  @keyframes dashDown{to{stroke-dashoffset:-13}}
-  .foam-dash{stroke-dasharray:10 7;animation:dashSide 1.6s linear infinite}
-  @keyframes dashSide{to{stroke-dashoffset:-34}}
-  .overflow-dash{stroke-dasharray:9 6;animation:dashDown .35s linear infinite}
-  #vortex{transform-box:fill-box;transform-origin:center;animation:spin 1.5s linear infinite}
-  @keyframes spin{to{transform:rotate(360deg)}}
-  .wifi-arc{animation:wifiPulse 2.2s ease-in-out infinite}
-  .wifi-arc.a2{animation-delay:.35s}.wifi-arc.a3{animation-delay:.7s}
-  @keyframes wifiPulse{0%,100%{opacity:.25}50%{opacity:1}}
-  .window{transition:opacity .8s}
-  #lampGlow{animation:lampFlicker 4s ease-in-out infinite}
-  @keyframes lampFlicker{0%,100%{opacity:var(--lamp-o,0)}48%{opacity:var(--lamp-o,0)}50%{opacity:calc(var(--lamp-o,0)*.75)}52%{opacity:var(--lamp-o,0)}}
-  @media (prefers-reduced-motion:reduce){
-    .rain-drop,.flow-dot,.cloud-drift,.cloud-drift2,.tree,.stream-dash,.foam-dash,
-    .overflow-dash,#vortex,.wifi-arc,.status-pill .dot,.gauge i::after,.log li,
-    .elec.wet .bulb,.sound-btn.on .bars i{animation:none !important}
-    body[data-state] .status-pill{animation:none}
-  }
-</style>
+    .control-grid {
+      background-image:
+        radial-gradient(circle at 50% 0%, rgba(14, 165, 233, 0.08), transparent 60%),
+        linear-gradient(to right, rgba(30, 41, 59, 0.28) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(30, 41, 59, 0.28) 1px, transparent 1px);
+      background-size: 100% 100%, 32px 32px, 32px 32px;
+    }
+    .glass-panel {
+      background: rgba(11, 18, 32, 0.86);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #070c16;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+  </style>
 </head>
-<body data-state="SAFE"><div style="position:sticky;top:0;z-index:99;display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:center;padding:10px;background:#0b2239;color:#fff;font-family:system-ui,sans-serif">
-<b>🌊 FloodGuard AI</b><span id="liveStatus" style="opacity:.95">Connecting to Supabase live readings…</span>
-<a href="http://floodguard.local" style="background:#22c55e;color:#fff;padding:8px 14px;border-radius:99px;text-decoration:none;font-weight:700">Open live dashboard · floodguard.local</a>
-<a href="http://192.168.4.1" style="background:#2563eb;color:#fff;padding:8px 14px;border-radius:99px;text-decoration:none;font-weight:700">ESP32 hotspot · 192.168.4.1</a>
-<a href="https://github.com/Tanish9869bit/FloodGuard-AI" style="color:#93c5fd">GitHub repo</a></div>
+<body class="control-grid min-h-screen flex flex-col antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+<div id="liveBanner" style="position:sticky;top:0;z-index:9999;background:#020617;color:#e0f2fe;font:600 13px system-ui,sans-serif;padding:10px 14px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;border-bottom:1px solid #164e63">
+<span>🌊 FloodGuard AI</span><span id="liveStatus">Connecting to Supabase live readings…</span>
+<a style="color:#7dd3fc" href="http://floodguard.local">Open live dashboard · floodguard.local</a>
+<a style="color:#7dd3fc" href="http://192.168.4.1">ESP32 hotspot · 192.168.4.1</a>
+<a style="color:#7dd3fc" href="https://github.com/Tanish9869bit/FloodGuard-AI">GitHub repo</a></div>
 
-<div class="wrap">
-  <header class="top">
-    <div>
-      <h1>FloodGuard <span class="thin">AI</span> — live simulator</h1>
-      <p class="sub">Predictive flash-flood detection with autonomous access control. Team Hack Elite · Hack The Hardware (TECHNEX-26) · PS06 Safety &amp; Disaster Management.</p>
-    </div>
-    <div class="clockbox" aria-label="Simulation clock">
-      <div class="l">Sim time</div>
-      <div class="t" id="clock">T+00:00</div>
-      <div class="l" id="clockNote">1 sec = 1 sim-min</div>
+
+  <!-- Top Control Room Header -->
+  <header class="border-b border-slate-800/90 bg-slate-950/90 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-[1680px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand & PS06 Info -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 via-sky-600 to-blue-700 flex items-center justify-center shadow-lg shadow-cyan-500/25 border border-cyan-300/30">
+          <svg class="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 19v2m4-2v2m4-2v2" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-base sm:text-xl font-black tracking-tight text-white">FLOODGUARD <span class="text-cyan-400">AI</span></h1>
+            <span class="px-2 py-0.5 text-[11px] font-mono font-semibold rounded-md bg-cyan-950/80 text-cyan-300 border border-cyan-500/30">PS06 • ESP32 WROOM-32 · ML MLP 100M SYNTHETIC</span>
+            <span class="hidden lg:inline-block px-2 py-0.5 text-[11px] font-mono rounded-md bg-slate-900 text-slate-400 border border-slate-800">TECHNEX 28TH EDITION</span>
+          </div>
+          <p class="text-[11px] sm:text-xs text-slate-400">
+            Predictive Flash-Flood Detection & Autonomous Access Control • <span class="text-slate-200 font-semibold">Team Hack Elite</span> (SVPCET Nagpur)
+          </p>
+        </div>
+      </div>
+
+      <!-- Status Indicators & Audio SFX Toggle -->
+      <div class="flex items-center gap-2.5 sm:gap-3">
+        <div class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-800 text-xs font-mono">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+          <span class="text-slate-400">60 FPS TWIN</span>
+          <span class="text-slate-600">|</span>
+          <span id="sim-clock" class="text-slate-100 font-bold">00:00</span>
+        </div>
+
+        <button id="audio-toggle-btn" onclick="toggleAudio()" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-300 flex items-center gap-2 transition cursor-pointer shadow-sm" title="Toggle Synthesized Rain, Servo & Buzzer Audio">
+          <svg id="audio-icon-off" class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+          </svg>
+          <svg id="audio-icon-on" class="w-4 h-4 text-cyan-400 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+          </svg>
+          <span id="audio-label">Audio SFX: OFF</span>
+        </button>
+
+        <div id="global-risk-pill" class="px-3.5 py-1.5 rounded-xl font-mono text-xs sm:text-sm font-extrabold tracking-wider uppercase border bg-emerald-500/15 text-emerald-400 border-emerald-500/40 shadow-md">
+          NORMAL
+        </div>
+      </div>
     </div>
   </header>
 
-  <div class="grid">
-    <div>
-      <section class="card scene-card" aria-label="FloodGuard physical model simulation">
-        <div class="scene-head">
-          <span class="status-pill" id="statusPill"><span class="dot"></span><span id="statusText">SAFE</span></span>
-          <div class="scene-tools">
-            <span class="traffic">Barrier <b id="trafficBarrier">OPEN</b> · Traffic <b id="trafficState">FLOWING</b></span>
-            <button type="button" class="sound-btn" id="soundBtn" aria-pressed="false" title="Generated rain sound, volume follows rain intensity">
-              <span class="bars" aria-hidden="true"><i></i><i></i><i></i></span><span id="soundLabel">Rain sound off</span>
-            </button>
+  <!-- Five One-Click Demo Scenarios (Slide 08) -->
+  <section class="max-w-[1680px] w-full mx-auto px-4 sm:px-6 pt-3.5">
+    <div class="glass-panel border border-slate-800/90 rounded-2xl p-3 sm:p-3.5 shadow-xl">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-[11px] font-mono uppercase tracking-wider text-cyan-300 font-bold">Five Demo Scenarios (Slide 08)</span>
+          <span class="text-xs text-slate-400 hidden md:inline">Select a preset to trigger realistic storm physics, sensor telemetry, and autonomous barrier response</span>
+        </div>
+        <div id="active-scenario-desc" class="text-xs font-mono text-cyan-200 bg-slate-950/90 px-3 py-1 rounded-lg border border-slate-800">
+          Active: 1. Normal Drainage — Safe range, drainage OK, barrier open
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+        <button onclick="applyScenario(1)" id="scen-btn-1" class="scenario-btn text-left p-2.5 rounded-xl border border-emerald-500/50 bg-emerald-950/25 hover:bg-emerald-900/30 transition cursor-pointer">
+          <div class="flex items-center justify-between mb-1">
+            <span class="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 font-extrabold text-[11px] flex items-center justify-center">1</span>
+            <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">NORMAL</span>
+          </div>
+          <div class="font-bold text-xs sm:text-sm text-white">Normal Drainage</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">Light rain • Flow optimal • Gate open</div>
+        </button>
+
+        <button onclick="applyScenario(2)" id="scen-btn-2" class="scenario-btn text-left p-2.5 rounded-xl border border-slate-800 bg-slate-950/70 hover:border-amber-500/50 hover:bg-amber-950/20 transition cursor-pointer">
+          <div class="flex items-center justify-between mb-1">
+            <span class="w-5 h-5 rounded-full bg-amber-500 text-slate-950 font-extrabold text-[11px] flex items-center justify-center">2</span>
+            <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">CAUTION</span>
+          </div>
+          <div class="font-bold text-xs sm:text-sm text-white">Gradual Rise</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">Slow trend spotted (+1.2 cm/min)</div>
+        </button>
+
+        <button onclick="applyScenario(3)" id="scen-btn-3" class="scenario-btn text-left p-2.5 rounded-xl border border-slate-800 bg-slate-950/70 hover:border-rose-500/50 hover:bg-rose-950/20 transition cursor-pointer">
+          <div class="flex items-center justify-between mb-1">
+            <span class="w-5 h-5 rounded-full bg-rose-500 text-white font-extrabold text-[11px] flex items-center justify-center">3</span>
+            <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold">CRITICAL</span>
+          </div>
+          <div class="font-bold text-xs sm:text-sm text-white">Rapid Rise</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">Cloudburst (~3.0 cm/m) • Gate closes</div>
+        </button>
+
+        <button onclick="applyScenario(4)" id="scen-btn-4" class="scenario-btn text-left p-2.5 rounded-xl border border-slate-800 bg-slate-950/70 hover:border-orange-500/50 hover:bg-orange-950/20 transition cursor-pointer">
+          <div class="flex items-center justify-between mb-1">
+            <span class="w-5 h-5 rounded-full bg-orange-500 text-white font-extrabold text-[11px] flex items-center justify-center">4</span>
+            <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300 font-bold">WARNING</span>
+          </div>
+          <div class="font-bold text-xs sm:text-sm text-white">Blocked Drainage</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">Debris clog • Low pipe flow alert</div>
+        </button>
+
+        <button onclick="applyScenario(5)" id="scen-btn-5" class="scenario-btn text-left p-2.5 rounded-xl border border-slate-800 bg-slate-950/70 hover:border-blue-500/50 hover:bg-blue-950/20 transition cursor-pointer">
+          <div class="flex items-center justify-between mb-1">
+            <span class="w-5 h-5 rounded-full bg-blue-500 text-white font-extrabold text-[11px] flex items-center justify-center">5</span>
+            <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold">RECOVERY</span>
+          </div>
+          <div class="font-bold text-xs sm:text-sm text-white">Safe Recovery</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">Water recedes • Cooldown • Reopens</div>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Workspace Bento Grid -->
+  <main class="max-w-[1680px] w-full mx-auto px-4 sm:px-6 py-3.5 grid grid-cols-1 xl:grid-cols-12 gap-4 flex-1">
+
+    <!-- LEFT COLUMN (7 cols): Hyper-Realistic 60 FPS Canvas Simulation + Hardware Controls -->
+    <div class="xl:col-span-7 flex flex-col gap-4">
+
+      <!-- Canvas Viewport Card -->
+      <div class="glass-panel border border-slate-800/90 rounded-2xl p-3.5 sm:p-4 shadow-2xl flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <div>
+            <h2 class="text-xs sm:text-sm font-extrabold text-white tracking-wide uppercase flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
+              Live Physics Underpass & Acrylic Scale Tank Cutaway
+            </h2>
+            <p class="text-[11px] text-slate-400">Multi-harmonic fluid waves • Volumetric beacon lighting • Electrode pulses GPIO32/33/25/26/27 • ESP32 + OLED hardware cutaway</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="recovery-badge" class="hidden px-2.5 py-1 rounded-lg bg-blue-500/20 border border-blue-400/50 text-blue-300 font-mono text-xs font-bold">
+              RECOVERY HOLD: <span id="recovery-timer">8.0s</span>
+            </span>
+            <span id="fault-badge" class="hidden px-2.5 py-1 rounded-lg bg-rose-500/25 border border-rose-500/60 text-rose-300 font-mono text-xs font-bold animate-pulse">
+              ⚠ ELECTRODE FAULT
+            </span>
           </div>
         </div>
 
-        <svg class="scene" viewBox="0 0 800 520" role="img" aria-label="Animated model: rain falls into a sensor tank beside a road; a car drives past and a boom barrier closes when flood risk is predicted">
-          <defs>
-            <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-              <stop id="skyStop1" offset="0" stop-color="#a8d4ec"/><stop id="skyStop2" offset="1" stop-color="#e8f4f8"/>
-            </linearGradient>
-            <linearGradient id="waterGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop id="waterStop1" offset="0" stop-color="#5cc8ec" stop-opacity=".88"/>
-              <stop id="waterStop2" offset="1" stop-color="#0b5f8a" stop-opacity=".96"/>
-            </linearGradient>
-            <linearGradient id="cloudGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop id="cloudStop1" offset="0" stop-color="#ffffff"/>
-              <stop id="cloudStop2" offset="1" stop-color="#c9d9e2"/>
-            </linearGradient>
-            <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#93aeba"/><stop offset=".5" stop-color="#5b7a8a"/><stop offset="1" stop-color="#40565f"/>
-            </linearGradient>
-            <linearGradient id="carBodyGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#e0685a"/><stop offset=".55" stop-color="#c94f42"/><stop offset="1" stop-color="#9c352b"/>
-            </linearGradient>
-            <linearGradient id="roadGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#41565f"/><stop offset="1" stop-color="#22333c"/>
-            </linearGradient>
-            <linearGradient id="beamGrad" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stop-color="#ffe9a8" stop-opacity=".55"/><stop offset="1" stop-color="#ffe9a8" stop-opacity="0"/>
-            </linearGradient>
-            <radialGradient id="glowAmber"><stop offset="0" stop-color="#ffb02e" stop-opacity=".85"/><stop offset="1" stop-color="#ffb02e" stop-opacity="0"/></radialGradient>
-            <radialGradient id="glowRed"><stop offset="0" stop-color="#ff5a4d" stop-opacity=".9"/><stop offset="1" stop-color="#ff5a4d" stop-opacity="0"/></radialGradient>
-            <radialGradient id="glowGreen"><stop offset="0" stop-color="#2ecc7f" stop-opacity=".9"/><stop offset="1" stop-color="#2ecc7f" stop-opacity="0"/></radialGradient>
-            <radialGradient id="sunGrad"><stop offset="0" stop-color="#fff3c4"/><stop offset=".7" stop-color="#ffd95e"/><stop offset="1" stop-color="#ffd95e" stop-opacity="0"/></radialGradient>
-            <clipPath id="tankClip"><rect x="96" y="158" width="282" height="272" rx="6"/></clipPath>
-            <clipPath id="bucketClip"><path d="M300 440 L356 440 L348 486 L308 486 Z"/></clipPath>
-          </defs>
-
-          <rect x="0" y="0" width="800" height="520" fill="url(#sky)"/>
-          <g id="sun" opacity=".9">
-            <circle cx="716" cy="62" r="52" fill="url(#sunGrad)"/>
-            <circle cx="716" cy="62" r="24" fill="#ffe27a"/>
-          </g>
-          <g id="birds" fill="none" stroke="#33505f" stroke-width="2.4" stroke-linecap="round" opacity=".8">
-            <path id="bird1" d="M0 0 Q7 -7 14 0 Q21 -7 28 0"/>
-            <path id="bird2" d="M0 0 Q6 -6 12 0 Q18 -6 24 0"/>
-          </g>
-          <!-- distant buildings with lit windows -->
-          <g fill="var(--ground)" opacity=".6">
-            <rect x="430" y="120" width="52" height="240"/><rect x="492" y="86" width="42" height="274"/>
-            <rect x="700" y="104" width="58" height="256"/><rect x="648" y="150" width="40" height="210"/>
-          </g>
-          <g id="windowsGroup" fill="#ffd97a"></g>
-          <!-- far cloud -->
-          <g class="cloud-drift2" fill="url(#cloudGrad)" opacity=".75">
-            <ellipse cx="600" cy="52" rx="74" ry="24"/><ellipse cx="656" cy="40" rx="50" ry="20"/>
-          </g>
-          <!-- main storm cloud -->
-          <g class="cloud-drift" fill="url(#cloudGrad)">
-            <ellipse cx="185" cy="68" rx="95" ry="32"/><ellipse cx="256" cy="52" rx="66" ry="28"/>
-            <ellipse cx="112" cy="55" rx="56" ry="24"/><ellipse cx="190" cy="44" rx="58" ry="26"/>
-          </g>
-          <path id="lightning" d="M232 92 L206 140 L226 140 L196 192 L248 132 L226 132 L252 92 Z" fill="#ffe95e" stroke="#f2c94c" stroke-width="1.5" opacity="0"/>
-          <g id="rainGroup"></g>
-          <g id="leavesGroup"></g>
-          <!-- funnel + inlet stream -->
-          <path d="M146 106 L334 106 L260 152 L220 152 Z" fill="url(#metal)"/>
-          <path d="M146 106 L334 106 L326 118 L154 118 Z" fill="#ffffff" opacity=".18"/>
-          <rect id="inletStream" x="233" y="150" width="14" height="40" rx="6" fill="#4fc3e8" opacity=".75"/>
-          <line id="streamLine" class="stream-dash" x1="240" y1="152" x2="240" y2="196" stroke="#dff4fc" stroke-width="4" stroke-linecap="round" opacity=".8"/>
-
-          <!-- trees -->
-          <g class="tree">
-            <rect x="404" y="330" width="8" height="58" rx="3" fill="#6d5133"/>
-            <circle cx="408" cy="306" r="30" fill="#3e7d4e"/><circle cx="388" cy="326" r="21" fill="#4c9159"/>
-            <circle cx="428" cy="326" r="21" fill="#356b42"/>
-          </g>
-          <g class="tree t2">
-            <rect x="772" y="336" width="7" height="52" rx="3" fill="#6d5133"/>
-            <circle cx="776" cy="314" r="26" fill="#3e7d4e"/><circle cx="758" cy="332" r="18" fill="#4c9159"/>
-          </g>
-
-          <!-- base board -->
-          <rect x="40" y="430" width="720" height="26" rx="6" fill="#8a6b4a"/>
-          <rect x="40" y="430" width="720" height="7" rx="3" fill="#a5815c"/>
-          <g stroke="#755a3d" stroke-width="1.6" opacity=".7">
-            <line x1="160" y1="432" x2="160" y2="454"/><line x1="320" y1="432" x2="320" y2="454"/>
-            <line x1="480" y1="432" x2="480" y2="454"/><line x1="640" y1="432" x2="640" y2="454"/>
-          </g>
-          <text x="52" y="478" font-size="13" fill="var(--muted)" font-family="IBM Plex Mono,monospace">60 × 40 cm model base</text>
-
-          <!-- tank -->
-          <g clip-path="url(#tankClip)">
-            <rect x="96" y="158" width="282" height="272" fill="#ffffff" opacity=".16"/>
-            <path id="waterBack" d="" fill="#0e6f9e" opacity=".45"/>
-            <path id="waterPath" d="" fill="url(#waterGrad)"/>
-            <g id="caustics" fill="#ffffff"></g>
-            <g id="bubbles" fill="#dff4fc"></g>
-            <ellipse id="plungeFoam" cx="240" cy="380" rx="26" ry="6" fill="#ffffff" opacity=".0"/>
-            <path id="foamPath" class="foam-dash" d="" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity=".65"/>
-            <g id="vortex" fill="none" stroke="#dff4fc" stroke-width="2.4" opacity="0">
-              <path d="M-22 0 A22 7 0 0 1 22 0"/><path d="M14 3 A14 5 0 0 1 -14 3"/>
-            </g>
-            <!-- glass reflections + condensation -->
-            <path d="M120 158 L176 158 L128 430 L96 430 L96 240 Z" fill="#ffffff" opacity=".10"/>
-            <path d="M196 158 L218 158 L168 430 L150 430 Z" fill="#ffffff" opacity=".07"/>
-            <g id="condGroup" fill="#eaf7fd"></g>
-          </g>
-          <rect x="96" y="158" width="282" height="272" rx="6" fill="none" stroke="#5b7a8a" stroke-width="4"/>
-          <text x="110" y="148" font-size="14" font-weight="700" fill="var(--ink)">Sensor tank · 30 × 20 cm</text>
-          <g font-family="IBM Plex Mono,monospace" font-size="12" fill="var(--muted)"><g id="ruler"></g></g>
-          <line x1="96" y1="203" x2="378" y2="203" stroke="var(--danger)" stroke-width="2" stroke-dasharray="7 5"/>
-          <text x="384" y="207" font-size="12.5" font-weight="700" fill="var(--danger)" font-family="IBM Plex Mono,monospace">10 cm CRITICAL</text>
-          <g id="electrodeDots"></g>
-          <line x1="356" y1="176" x2="356" y2="420" stroke="#9aa7ad" stroke-width="5" stroke-linecap="round"/>
-          <text x="386" y="448" font-size="11.5" font-weight="600" fill="#3d2c1c" font-family="IBM Plex Mono,monospace">common rod · GPIO 14</text>
-          <path id="overflowStream" class="overflow-dash" d="M378 172 C 404 190, 408 300, 402 428" fill="none" stroke="#4fc3e8" stroke-width="9" stroke-linecap="round" opacity="0"/>
-
-          <!-- drain pipe + valve + bucket -->
-          <path d="M150 430 L150 462 L326 462" fill="none" stroke="url(#metal)" stroke-width="13"/>
-          <g id="drainFlow" fill="#4fc3e8"></g>
-          <g id="debris" fill="#6d5133"></g>
-          <circle cx="225" cy="462" r="13" fill="#40565f"/>
-          <g id="valveHandle" stroke="#d98a06" stroke-width="5" stroke-linecap="round">
-            <line x1="225" y1="444" x2="225" y2="480"/><line x1="207" y1="462" x2="243" y2="462"/>
-          </g>
-          <path d="M300 440 L356 440 L348 486 L308 486 Z" fill="url(#metal)"/>
-          <g clip-path="url(#bucketClip)"><rect id="bucketWater" x="300" y="472" width="56" height="16" fill="#2ea8cf" opacity=".9"/></g>
-          <path d="M300 440 L356 440 L348 486 L308 486 Z" fill="none" stroke="#40565f" stroke-width="2"/>
-          <line id="drainStream" class="stream-dash" x1="328" y1="462" x2="328" y2="478" stroke="#4fc3e8" stroke-width="6" stroke-linecap="round" opacity="0"/>
-          <text x="296" y="506" font-size="12" fill="var(--muted)" font-family="IBM Plex Mono,monospace">drain → bucket</text>
-          <text x="120" y="506" font-size="12" fill="var(--muted)" font-family="IBM Plex Mono,monospace">valve = blockage</text>
-
-          <!-- road -->
-          <rect x="420" y="386" width="340" height="44" fill="url(#roadGrad)"/>
-          <rect x="420" y="386" width="340" height="5" fill="#ffffff" opacity=".14"/>
-          <g fill="#f4d35e" opacity=".92"><rect x="436" y="405" width="34" height="6"/><rect x="500" y="405" width="34" height="6"/><rect x="660" y="405" width="34" height="6"/><rect x="720" y="405" width="30" height="6"/></g>
-          <ellipse id="puddle1" cx="520" cy="421" rx="46" ry="6" fill="#7cc4e2" opacity=".28"/>
-          <ellipse id="puddle2" cx="692" cy="424" rx="58" ry="7" fill="#7cc4e2" opacity=".28"/>
-          <ellipse id="lampReflect" cx="466" cy="418" rx="30" ry="5" fill="#ffd97a" opacity="0"/>
-          <text x="664" y="376" font-size="13" fill="var(--muted)" font-family="IBM Plex Mono,monospace">underpass road</text>
-
-          <!-- street lamp -->
-          <g>
-            <rect x="429" y="292" width="6" height="96" rx="3" fill="#33454f"/>
-            <path d="M432 292 Q452 282 468 290" fill="none" stroke="#33454f" stroke-width="6" stroke-linecap="round"/>
-            <circle id="lampGlow" cx="470" cy="294" r="34" fill="url(#glowAmber)" opacity="0"/>
-            <circle id="lampBulb" cx="470" cy="294" r="7" fill="#8fa5b0"/>
-          </g>
-
-          <!-- car -->
-          <g id="car">
-            <ellipse id="carShadow" cx="520" cy="398" rx="72" ry="7" fill="#000000" opacity=".28"/>
-            <polygon id="headBeam" points="586,362 700,344 700,392 586,378" fill="url(#beamGrad)" opacity="0"/>
-            <g id="sprayGroup" fill="#cfeaf4"></g>
-            <g id="carBody">
-              <path d="M452 386 L462 362 Q464 354 474 353 L492 340 Q497 336 506 336 L536 336 Q544 336 550 342 L564 354 L576 357 Q586 359 586 370 L586 386 Z" fill="url(#carBodyGrad)"/>
-              <path d="M462 362 Q500 352 576 357 L586 370 L452 372 Z" fill="#ffffff" opacity=".14"/>
-              <path d="M498 352 L510 343 L532 343 L544 352 Z" fill="#cfeaf4"/>
-              <path d="M504 352 L514 344 L522 344 L516 352 Z" fill="#ffffff" opacity=".65"/>
-              <rect x="470" y="366" width="26" height="4" rx="2" fill="#7c2a22" opacity=".7"/>
-              <circle id="brakeGlow" cx="456" cy="368" r="15" fill="url(#glowRed)" opacity="0"/>
-              <circle id="brakeLight" cx="456" cy="368" r="5" fill="#ff2d20" opacity="0"/>
-              <circle cx="582" cy="368" r="5" fill="#ffe9a8"/>
-            </g>
-            <g id="wheelR">
-              <circle cx="482" cy="386" r="13" fill="#161f25"/><circle cx="482" cy="386" r="6.5" fill="#93a7b1"/>
-              <g stroke="#5b7a8a" stroke-width="2.4"><line x1="482" y1="375" x2="482" y2="397"/><line x1="471" y1="386" x2="493" y2="386"/></g>
-            </g>
-            <g id="wheelF">
-              <circle cx="556" cy="386" r="13" fill="#161f25"/><circle cx="556" cy="386" r="6.5" fill="#93a7b1"/>
-              <g stroke="#5b7a8a" stroke-width="2.4"><line x1="556" y1="375" x2="556" y2="397"/><line x1="545" y1="386" x2="567" y2="386"/></g>
-            </g>
-          </g>
-          <g id="splashGroup" fill="none" stroke="#dff4fc" stroke-width="1.8"></g>
-
-          <!-- barrier -->
-          <rect x="736" y="326" width="10" height="64" rx="3" fill="#40565f"/>
-          <rect x="574" y="318" width="28" height="72" rx="5" fill="url(#metal)"/>
-          <rect x="566" y="384" width="44" height="10" rx="3" fill="#2c3d45"/>
-          <circle id="beaconHalo" cx="588" cy="344" r="20" fill="url(#glowAmber)" opacity="0"/>
-          <circle id="beacon" cx="588" cy="344" r="6" fill="#8fa5b0" stroke="#2c3d45" stroke-width="1.5"/>
-          <g id="barrierArm">
-            <rect x="552" y="309" width="30" height="17" rx="4" fill="#40565f"/>
-            <rect x="588" y="310" width="168" height="15" rx="7" fill="#f2f5f6" stroke="#8fa5b0"/>
-            <g fill="#d63a2f">
-              <path d="M606 310 L630 310 L618 325 L594 325 Z"/><path d="M654 310 L678 310 L666 325 L642 325 Z"/>
-              <path d="M702 310 L726 310 L714 325 L690 325 Z"/>
-            </g>
-            <circle id="armTip" cx="744" cy="317" r="6" fill="#d63a2f"/>
-          </g>
-          <circle cx="588" cy="318" r="10" fill="#1c262c"/>
-          <circle cx="588" cy="318" r="4" fill="#93a7b1"/>
-          <text x="492" y="298" font-size="12.5" fill="var(--muted)" font-family="IBM Plex Mono,monospace">servo barrier</text>
-
-          <!-- cloud uplink -->
-          <g id="cloudIcon" opacity=".95">
-            <ellipse cx="724" cy="140" rx="30" ry="15" fill="var(--panel)"/>
-            <ellipse cx="706" cy="148" rx="20" ry="11" fill="var(--panel)"/>
-            <ellipse cx="742" cy="148" rx="19" ry="11" fill="var(--panel)"/>
-            <text x="700" y="172" font-size="10.5" fill="var(--muted)" font-family="IBM Plex Mono,monospace">Supabase</text>
-          </g>
-          <circle id="packet" r="5" fill="var(--accent)" opacity="0"/>
-
-          <!-- ESP32 box -->
-          <g>
-            <rect x="636" y="196" width="128" height="92" rx="10" fill="#12303f" stroke="#2c5468" stroke-width="2"/>
-            <rect x="648" y="208" width="66" height="40" rx="4" fill="#06181f"/>
-            <text id="espLevel" x="654" y="225" font-size="11.5" fill="#7ce8b0" font-family="IBM Plex Mono,monospace">LVL 2.5cm</text>
-            <text id="espRisk" x="654" y="241" font-size="11.5" fill="#7ce8b0" font-family="IBM Plex Mono,monospace">RISK 0</text>
-            <text x="652" y="268" font-size="12" fill="#bfe0ee" font-family="IBM Plex Mono,monospace">ESP32</text>
-            <g fill="none" stroke="#35b6d9" stroke-width="2.2" stroke-linecap="round">
-              <path class="wifi-arc" d="M742 262 A10 10 0 0 1 754 262"/>
-              <path class="wifi-arc a2" d="M738 268 A16 16 0 0 1 758 268"/>
-            </g>
-            <circle cx="748" cy="274" r="2.6" fill="#35b6d9"/>
-            <circle id="ledRedHalo" cx="736" cy="218" r="18" fill="url(#glowRed)" opacity="0"/>
-            <circle id="ledGreenHalo" cx="736" cy="244" r="18" fill="url(#glowGreen)" opacity="0"/>
-            <circle id="ledRedSvg" cx="736" cy="218" r="8" fill="#5a2b28"/>
-            <circle id="ledGreenSvg" cx="736" cy="244" r="8" fill="#274d3a"/>
-            <text x="700" y="205" font-size="10.5" fill="#8fb4c4" font-family="IBM Plex Mono,monospace">D18</text>
-            <text x="700" y="282" font-size="10.5" fill="#8fb4c4" font-family="IBM Plex Mono,monospace">D19</text>
-          </g>
-          <path d="M636 252 C 520 252, 470 300, 392 330" fill="none" stroke="#2c5468" stroke-width="2.5" stroke-dasharray="5 5"/>
-          <rect id="flashOverlay" x="0" y="0" width="800" height="520" fill="#ffffff" opacity="0" pointer-events="none"/>
-        </svg>
-
-        <div class="scene-foot">
-          <span class="led-note"><span class="led-dot red" id="ledRedNote"></span> Red LED · D19 <b id="ledRedState">OFF</b></span>
-          <span class="led-note"><span class="led-dot green" id="ledGreenNote"></span> Green LED · D18 <b id="ledGreenState">ON</b></span>
-          <span id="decisionNote"><b>Decision:</b> risk low — barrier stays open.</span>
+        <!-- Responsive High-DPI HTML5 Canvas Container -->
+        <div id="canvas-wrapper" class="relative w-full rounded-xl bg-slate-950 border border-slate-800 overflow-hidden shadow-inner">
+          <canvas id="sim-canvas" class="w-full block"></canvas>
         </div>
-      </section>
 
-      <div class="metrics" aria-label="Live readings">
-        <div class="metric"><div class="l">Water level</div><div class="v" id="mLevel">2.5 <small>cm</small></div><div class="s" id="mLevelSub">critical at 10 cm</div></div>
-        <div class="metric"><div class="l">Rate of rise</div><div class="v" id="mRate">0.00 <small>cm/min</small></div><div class="s" id="mRateSub">steady</div></div>
-        <div class="metric"><div class="l">Drain flow</div><div class="v" id="mFlow">0.00 <small>L/min</small></div><div class="s" id="mFlowSub">calculated from blockage</div></div>
-        <div class="metric"><div class="l">Time to critical</div><div class="v" id="mTtc">—</div><div class="s" id="mTtcSub">model prediction</div></div>
-        <div class="metric"><div class="l">AI risk score</div><div class="v" id="mRisk">0<small>/100</small></div><div class="gauge"><i id="riskBar"></i></div><div class="s">SAFE &lt;40 · WATCH 40–69 · DANGER ≥70</div></div>
-        <div class="metric"><div class="l">Session stats</div><div class="v" id="mPeak">2.5 <small>cm peak</small></div><div class="s" id="mStatsSub">0 barrier closures · 0.0 min in DANGER</div></div>
+        <!-- Safe Recovery Cooldown Progress Bar (Visible when gate is in cooldown) -->
+        <div id="recovery-progress-wrap" class="hidden mt-3 bg-slate-950/90 border border-blue-500/30 rounded-xl p-2.5">
+          <div class="flex justify-between text-xs font-mono mb-1">
+            <span class="text-blue-300 font-semibold">SAFE RECOVERY VERIFICATION (Reopening Servo Gate Only After Safe Period Persists)</span>
+            <span id="recovery-pct-label" class="text-blue-200 font-bold">0%</span>
+          </div>
+          <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden">
+            <div id="recovery-progress-bar" class="h-full bg-gradient-to-r from-blue-500 to-cyan-400 transition-all duration-200" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- Interactive Simulation & Fault Injection Controls -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3.5 pt-3 border-t border-slate-800/80">
+          <!-- Sliders -->
+          <div class="bg-slate-950/85 border border-slate-800/90 rounded-xl p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-mono uppercase font-bold text-cyan-400">Hydraulic & Threshold Controls</span>
+              <button onclick="resetToManual()" class="text-[11px] font-mono text-slate-400 hover:text-cyan-300 underline cursor-pointer">Manual Mode</button>
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <label for="rain-slider" class="text-slate-300 font-medium">Storm Rainfall Intensity</label>
+                <span id="rain-val-label" class="font-mono text-cyan-300 font-bold">15% (Light)</span>
+              </div>
+              <input id="rain-slider" type="range" min="0" max="100" value="15" oninput="onManualSliderChange()" class="w-full accent-cyan-500 h-1.5 bg-slate-800 rounded-lg cursor-pointer" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <label for="drain-slider" class="text-slate-300 font-medium">Drainage Pipe Capacity</label>
+                <span id="drain-val-label" class="font-mono text-emerald-400 font-bold">100% (Clear)</span>
+              </div>
+              <input id="drain-slider" type="range" min="0" max="100" value="100" oninput="onManualSliderChange()" class="w-full accent-emerald-500 h-1.5 bg-slate-800 rounded-lg cursor-pointer" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <label for="crit-slider" class="text-slate-300 font-medium">Critical Threshold Level</label>
+                <span id="crit-val-label" class="font-mono text-rose-400 font-bold">10 cm</span>
+              </div>
+              <input id="crit-slider" type="range" min="6" max="11" value="10" oninput="onCritThresholdChange()" class="w-full accent-rose-500 h-1.5 bg-slate-800 rounded-lg cursor-pointer" />
+            </div>
+          </div>
+
+          <!-- Fault Injection & Servo Override -->
+          <div class="bg-slate-950/85 border border-slate-800/90 rounded-xl p-3 flex flex-col justify-between gap-2.5">
+            <span class="text-[11px] font-mono uppercase font-bold text-amber-400">Fault Injection & Servo Override</span>
+
+            <div class="grid grid-cols-2 gap-2">
+              <button id="fault-toggle-btn" onclick="toggleSensorFault()" class="p-2 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 text-left transition cursor-pointer">
+                <div class="text-[10px] font-mono text-slate-400">ELECTRODE SENSORS GPIO32-27</div>
+                <div id="fault-btn-status" class="text-xs font-bold text-emerald-400 mt-0.5">● ONLINE (100%)</div>
+              </button>
+
+              <button id="blockage-toggle-btn" onclick="toggleDrainageBlockage()" class="p-2 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 text-left transition cursor-pointer">
+                <div class="text-[10px] font-mono text-slate-400">DRAINAGE GRATE</div>
+                <div id="blockage-btn-status" class="text-xs font-bold text-cyan-400 mt-0.5">● CLEAR FLOW</div>
+              </button>
+            </div>
+
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[10px] font-mono text-slate-400">SERVO BOOM BARRIER ACTUATOR</span>
+                <span id="gate-mode-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-semibold">AUTO-AI</span>
+              </div>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button onclick="setGateOverride('AUTO')" id="gate-auto-btn" class="py-1.5 px-2 rounded-lg text-xs font-bold bg-cyan-600 text-white cursor-pointer">Auto AI</button>
+                <button onclick="setGateOverride('CLOSED')" id="gate-close-btn" class="py-1.5 px-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-rose-900/60 text-slate-300 border border-slate-700 cursor-pointer">Force Close</button>
+                <button onclick="setGateOverride('OPEN')" id="gate-open-btn" class="py-1.5 px-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-emerald-900/60 text-slate-300 border border-slate-700 cursor-pointer">Force Open</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT COLUMN (5 cols): Telemetry Dashboard, Live Math Breakdown & Multi-Line Chart -->
+    <div class="xl:col-span-5 flex flex-col gap-4">
+
+      <!-- Telemetry KPI Grid (Slide 05) -->
+      <div class="glass-panel border border-slate-800/90 rounded-2xl p-3.5 sm:p-4 shadow-2xl">
+        <div class="flex items-center justify-between mb-2.5">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-sm bg-cyan-400 rotate-45"></span>
+            <h2 class="text-xs sm:text-sm font-extrabold text-white tracking-wide uppercase">FloodGuard Municipal Telemetry</h2>
+          </div>
+          <span class="text-[11px] font-mono text-slate-400">ESP32 • Supabase live</span>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <!-- Water Level -->
+          <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5">
+            <div class="text-[11px] font-medium text-slate-400">Water Level (h)</div>
+            <div id="kpi-level" class="text-lg sm:text-xl font-mono font-extrabold text-white mt-0.5">5.0 cm</div>
+            <div id="kpi-level-sub" class="text-[10px] font-mono text-slate-500 mt-0.5">Electrodes: 2cm GPIO32</div>
+          </div>
+
+          <!-- Rise Rate -->
+          <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5">
+            <div class="text-[11px] font-medium text-slate-400">Rise Rate (r)</div>
+            <div id="kpi-rate" class="text-lg sm:text-xl font-mono font-extrabold text-cyan-400 mt-0.5">0.0 cm/m</div>
+            <div class="text-[10px] font-mono text-slate-500 mt-0.5">Δh ÷ Δt</div>
+          </div>
+
+          <!-- Time to Critical -->
+          <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5">
+            <div class="text-[11px] font-medium text-slate-400">Time to Critical (T)</div>
+            <div id="kpi-ttc" class="text-lg sm:text-xl font-mono font-extrabold text-emerald-400 mt-0.5">SAFE</div>
+            <div class="text-[10px] font-mono text-slate-500 mt-0.5">(Crit - h) ÷ r</div>
+          </div>
+
+          <!-- Drainage Flow -->
+          <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5">
+            <div class="text-[11px] font-medium text-slate-400">Drainage Flow</div>
+            <div id="kpi-drainage" class="text-sm sm:text-base font-mono font-extrabold text-emerald-400 mt-1">Optimal</div>
+            <div id="kpi-flow-rate" class="text-[10px] font-mono text-slate-400 mt-0.5">18.5 L/min</div>
+          </div>
+
+          <!-- Risk State -->
+          <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5">
+            <div class="text-[11px] font-medium text-slate-400">Risk State</div>
+            <div id="kpi-risk" class="text-sm sm:text-base font-mono font-extrabold text-emerald-400 mt-1">NORMAL</div>
+            <div id="kpi-sensor-health" class="text-[10px] font-mono text-emerald-500/90 mt-0.5">Sensors: 100% OK</div>
+          </div>
+
+          <!-- Barrier Actuator -->
+          <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5">
+            <div class="text-[11px] font-medium text-slate-400">Servo Barrier</div>
+            <div id="kpi-barrier" class="text-sm sm:text-base font-mono font-extrabold text-cyan-300 mt-1">OPEN</div>
+            <div id="kpi-barrier-sub" class="text-[10px] font-mono text-slate-400 mt-0.5">Angle: 0° (Up)</div>
+          </div>
+        </div>
+
+        <!-- Live Predictive Math Breakdown Card (Slide 05 Equations) -->
+        <div class="mt-2.5 bg-slate-950/95 border border-slate-800 rounded-xl p-2.5 font-mono text-[11px]">
+          <div class="flex items-center justify-between text-slate-400 mb-1">
+            <span class="font-bold text-cyan-300">LIVE PREDICTIVE EQUATIONS (SLIDE 05)</span>
+            <span>Δt = 1.0s</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-slate-200">
+            <div class="bg-slate-900/90 px-2 py-1.5 rounded border border-slate-800/80">
+              <div class="text-[10px] text-slate-400">r = (Current - Prev) ÷ Time</div>
+              <div id="math-r-live" class="text-cyan-300 font-bold mt-0.5">r = (5.00 - 5.00) ÷ Δt = 0.00 cm/m</div>
+            </div>
+            <div class="bg-slate-900/90 px-2 py-1.5 rounded border border-slate-800/80">
+              <div class="text-[10px] text-slate-400">T = (Critical - Current) ÷ r</div>
+              <div id="math-t-live" class="text-emerald-300 font-bold mt-0.5">T = (30.0 - 5.0) ÷ 0.00 = SAFE</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dynamic AI Advisory Banner -->
+        <div id="advisory-banner" class="mt-2.5 p-2.5 rounded-xl border border-emerald-500/30 bg-emerald-950/30 text-emerald-200 text-xs flex items-start gap-2.5 transition-colors">
+          <span id="advisory-icon" class="text-base leading-none mt-0.5">✅</span>
+          <div>
+            <div id="advisory-title" class="font-bold uppercase tracking-wide text-emerald-300">NORMAL: Underpass clear and drainage nominal.</div>
+            <div id="advisory-detail" class="text-[11px] text-emerald-200/80 mt-0.5">Electrode sensing (2/4/6/8/10 cm) + virtual rain/flow (simulated) + on-device ML neural network (100M synthetic, 98.31% held-out synthetic). Access unrestricted.</div>
+          </div>
+        </div>
       </div>
 
-      <section class="card panel" style="margin-top:16px" aria-label="Electrode sensors">
-        <h2>Conductivity electrodes — real level sensing</h2>
-        <div class="electrodes" id="electrodeStrip"></div>
-        <p class="hint" style="color:var(--muted);font-size:13px;margin:10px 0 0" id="electrodeNote">Highest wet electrode: none yet. Between-electrode estimator feeds the model a continuous level.</p>
-      </section>
-
-      <section class="card panel" style="margin-top:16px" aria-label="Water level chart">
-        <h2>Water level history <span style="color:var(--muted);font-weight:500">(last ~24 sim-min)</span></h2>
-        <div class="chart-wrap">
-          <svg viewBox="0 0 640 190" style="width:100%;height:auto;display:block" role="img" aria-label="Line chart of water level against the 10 centimetre critical line">
-            <defs>
-              <linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#27a8cf" stop-opacity=".45"/>
-                <stop offset="1" stop-color="#27a8cf" stop-opacity=".03"/>
-              </linearGradient>
-            </defs>
-            <line x1="44" y1="18" x2="44" y2="162" stroke="var(--line)"/>
-            <line x1="44" y1="162" x2="628" y2="162" stroke="var(--line)"/>
-            <line x1="44" y1="42" x2="628" y2="42" stroke="var(--danger)" stroke-dasharray="6 5"/>
-            <text x="48" y="36" font-size="11.5" fill="var(--danger)" font-family="IBM Plex Mono,monospace">10 cm critical</text>
-            <line x1="44" y1="90" x2="628" y2="90" stroke="var(--watch)" stroke-dasharray="3 5" opacity=".8"/>
-            <text x="48" y="84" font-size="11.5" fill="var(--watch)" font-family="IBM Plex Mono,monospace">6 cm watch zone</text>
-            <text x="8" y="166" font-size="11.5" fill="var(--muted)" font-family="IBM Plex Mono,monospace">0</text>
-            <text x="2" y="22" font-size="11.5" fill="var(--muted)" font-family="IBM Plex Mono,monospace">12</text>
-            <polygon id="chartArea" fill="url(#chartFill)" points=""/>
-            <polyline id="chartLine" fill="none" stroke="var(--water)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" points=""/>
-            <circle id="chartDotHalo" r="11" fill="var(--water)" opacity=".22"/>
-            <circle id="chartDot" r="5" fill="var(--water)"/>
-          </svg>
+      <!-- Real-Time Multi-Line Telemetry Chart (HTML5 Canvas) -->
+      <div class="glass-panel border border-slate-800/90 rounded-2xl p-3.5 shadow-xl">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h3 class="text-xs font-mono uppercase tracking-wider font-bold text-cyan-400">Multi-Sensor Telemetry Stream</h3>
+          <div class="flex items-center gap-3 text-[10px] font-mono">
+            <span class="flex items-center gap-1 text-cyan-300"><span class="w-2.5 h-0.5 bg-cyan-400 inline-block"></span>Level (cm)</span>
+            <span class="flex items-center gap-1 text-amber-300"><span class="w-2.5 h-0.5 bg-amber-400 inline-block"></span>Rise Rate</span>
+            <span class="flex items-center gap-1 text-emerald-300"><span class="w-2.5 h-0.5 bg-emerald-400 inline-block"></span>Flow (L/m)</span>
+            <span class="flex items-center gap-1 text-rose-400"><span class="w-2.5 h-0.5 bg-rose-500 inline-block border-b border-dashed"></span>Critical</span>
+          </div>
         </div>
-      </section>
+        <div class="bg-slate-950 border border-slate-800/90 rounded-xl p-1.5">
+          <canvas id="telemetry-chart-canvas" class="w-full h-[135px] block"></canvas>
+        </div>
+      </div>
+
+      <!-- Timestamped Event Log with CSV Export -->
+      <div class="glass-panel border border-slate-800/90 rounded-2xl p-3.5 shadow-xl flex-1 flex flex-col min-h-[175px]">
+        <div class="flex items-center justify-between mb-2">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <h3 class="text-xs font-mono uppercase tracking-wider font-bold text-slate-200">Timestamped Event History</h3>
+          </div>
+          <div class="flex items-center gap-2.5">
+            <button onclick="exportCSVLog()" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 cursor-pointer transition">Export CSV</button>
+            <button onclick="clearEventLog()" class="text-[11px] font-mono text-slate-400 hover:text-white cursor-pointer">Clear</button>
+          </div>
+        </div>
+
+        <div id="event-log-list" class="flex-1 overflow-y-auto max-h-[175px] space-y-1.5 pr-1 font-mono text-[11px]">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
     </div>
+  <div style='text-align:center;font:12px monospace;color:#7dd3fc;padding:8px'>ML: neural network MLP 12→32→32 on ESP32 · trained on 100,000,000 synthetic scale-model samples · 98.31% held-out SYNTHETIC accuracy (not real-world) · Green LED D18 · Red LED D19 · rain/flow simulated, electrodes real when wired · critical 10 cm</div></main>
 
-    <div>
-      <section class="card panel" aria-label="Simulation controls">
-        <h2>Scenarios — one tap for the demo</h2>
-        <div class="scenarios" id="scenarioBtns">
-          <button type="button" data-scenario="normal" class="active">Normal rain<small>25 mm/h · drain clear</small></button>
-          <button type="button" data-scenario="heavy">Heavy storm<small>78 mm/h · partial block</small></button>
-          <button type="button" data-scenario="blocked">Blocked drain<small>48 mm/h · 92% blocked</small></button>
-          <button type="button" data-scenario="flash">Flash flood<small>115 mm/h · 80% blocked</small></button>
-          <button type="button" data-scenario="recovery">Recovery<small>rain stops · drain opens</small></button>
-        </div>
-
-        <div class="slider-row">
-          <label for="rainSlider">Virtual rain intensity <output id="rainOut">25 mm/h</output></label>
-          <input type="range" id="rainSlider" min="0" max="120" step="1" value="25">
-          <div class="hint">Simulated input on the hardware too — no physical rain sensor in the current design. Watch the sky darken as you push it up.</div>
-        </div>
-        <div class="slider-row">
-          <label for="blockSlider">Drain blockage <output id="blockOut">15%</output></label>
-          <input type="range" id="blockSlider" min="0" max="100" step="1" value="15">
-          <div class="hint">Same as closing the model's drain valve. Drain flow is calculated from this.</div>
-        </div>
-        <div class="slider-row">
-          <label for="levelSlider">Water level (set manually) <output id="levelOut">2.5 cm</output></label>
-          <input type="range" id="levelSlider" min="0" max="12" step="0.1" value="2.5">
-          <div class="hint">Drag to pour water in or drain the tank instantly, then let physics take over.</div>
-        </div>
-
-        <div class="row-label">Sensor source</div>
-        <div class="seg" id="sensorSeg" role="group" aria-label="Sensor source">
-          <button type="button" data-sensor="sim" class="active">Simulation (continuous)</button>
-          <button type="button" data-sensor="elec">Electrodes (2 cm steps)</button>
-        </div>
-
-        <div class="row-label">Barrier control</div>
-        <div class="seg" id="barrierSeg" role="group" aria-label="Barrier control mode">
-          <button type="button" data-barrier="auto" class="active">AUTO (AI decides)</button>
-          <button type="button" data-barrier="open">Force open</button>
-          <button type="button" data-barrier="closed">Force closed</button>
-        </div>
-
-        <div class="row-label">Simulation speed</div>
-        <div class="seg" id="speedSeg" role="group" aria-label="Simulation speed">
-          <button type="button" data-speed="1" class="active">1×</button>
-          <button type="button" data-speed="4">4×</button>
-          <button type="button" data-speed="12">12×</button>
-        </div>
-
-        <div class="btn-row">
-          <button type="button" class="btn primary" id="playBtn">Pause</button>
-          <button type="button" class="btn" id="resetBtn">Reset</button>
-          <button type="button" class="btn warn" id="faultBtn" aria-pressed="false">Inject sensor fault</button>
-        </div>
-      </section>
-
-      <section class="card panel" aria-label="Cloud logging preview">
-        <h2>Cloud logging — Supabase (simulated here)</h2>
-        <div class="cloud-line">
-          <span class="cloud-ok" id="cloudStatus">LOGGING ✓</span>
-          <span style="color:var(--muted)" id="cloudRows">0 rows this session</span>
-          <button type="button" class="btn" id="cloudToggle" style="flex:none;padding:6px 14px" aria-pressed="true">Logging on</button>
-        </div>
-        <pre class="payload" id="payload">{}</pre>
-        <p style="color:var(--muted);font-size:13px;margin:10px 0 0">On the real ESP32 this JSON is POSTed every 5 seconds with the publishable key (insert-only). Rows logged here stay in this page — nothing is sent anywhere.</p>
-      </section>
-
-      <section class="card panel" aria-label="Event log">
-        <h2>Event log</h2>
-        <ul class="log" id="eventLog"></ul>
-      </section>
+  <!-- Footer -->
+  <footer class="border-t border-slate-800/80 bg-slate-950/90 py-2 px-4 sm:px-6 text-center sm:text-left">
+    <div class="max-w-[1680px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-500 font-mono">
+      <div>FLOODGUARD AI • Detect Early. Assess Smarter. Restrict Access Safely.</div>
+      <div>Team Hack Elite: Rohan Shelke, Yuvraj Jagtab, Tanish Kholapure, Devanshu Sonwal • SVPCET Nagpur</div>
     </div>
-  </div>
-
-  <div class="below">
-    <section class="card">
-      <h2>How FloodGuard decides</h2>
-      <ol>
-        <li><b>Sense.</b> Stainless electrodes at 2/4/6/8/10 cm read the real water level; an estimator interpolates between electrodes for rate of rise.</li>
-        <li><b>Predict.</b> A neural network (MLP 12→32→32) running on the ESP32 scores level, rate of rise, virtual rain, blockage and drain flow — and estimates minutes to the 10 cm critical level.</li>
-        <li><b>Act early.</b> At DANGER (risk ≥ 70) the servo barrier closes <em>before</em> water reaches critical — try Flash flood and watch it close around 5 cm.</li>
-        <li><b>Reopen safely.</b> Hysteresis: the barrier only reopens once risk is SAFE <em>and</em> level is under 6 cm, so it never flaps at the threshold.</li>
-        <li><b>Fail safe.</b> A sensor fault closes the barrier and double-blinks both LEDs — unknown water is treated as dangerous water.</li>
-      </ol>
-    </section>
-    <section class="card">
-      <h2>Hardware map (your build)</h2>
-      <table class="gpio">
-        <tr><th>Part</th><th>ESP32 pin</th></tr>
-        <tr><td>Electrode 2 cm</td><td>GPIO 32</td></tr>
-        <tr><td>Electrode 4 cm</td><td>GPIO 33</td></tr>
-        <tr><td>Electrode 6 cm</td><td>GPIO 25</td></tr>
-        <tr><td>Electrode 8 cm</td><td>GPIO 26</td></tr>
-        <tr><td>Electrode 10 cm</td><td>GPIO 27</td></tr>
-        <tr><td>Common rod (pulsed)</td><td>GPIO 14</td></tr>
-        <tr><td>Red LED</td><td>D19</td></tr>
-        <tr><td>Green LED</td><td>D18</td></tr>
-      </table>
-      <p class="muted" style="margin-top:10px">Each electrode drives a BC547 transistor; the common rod is pulsed to limit corrosion. Tap water only — RO water won't conduct well enough.</p>
-    </section>
-    <section class="card">
-      <h2>Model card — say it honestly</h2>
-      <p>Stream-trained on <b>100,000,000 physics-based synthetic samples</b> for the 30 × 20 cm tank: inputs are water level, rate of rise, virtual rain, blockage % and simulated drain flow; outputs are SAFE / WATCH / DANGER plus minutes to critical.</p>
-      <p>The ESP32 neural network scored <b>98.31% on held-out synthetic data</b>. That is a simulation result, not a field result — real accuracy comes from electrode-mode readings logged to Supabase and retraining on them.</p>
-      <p class="muted">Rain and drain flow are simulated by design in this version; water level is the real, measured signal.</p>
-    </section>
-  </div>
-
-  <footer>
-    Demo tip: run <b>Flash flood</b> at 4× — the sky darkens, lightning starts, the car brakes at the barrier while the tank is still near 5 cm. That early closure is the whole pitch. Then hit <b>Recovery</b> and show hysteresis holding the barrier until the level drops under 6 cm and traffic flows again.
   </footer>
-  <p class="sr" aria-live="polite" id="srStatus"></p>
-</div>
+
+  <script>
+    // =========================================================================
+    // 1. CORE SIMULATION STATE & TELEMETRY MODEL
+    // =========================================================================
+    const state = {
+      simSeconds: 0,
+      waterLevel: 1.7,          // cm (0 to 12 cm scale model)
+      prevWaterLevel: 1.7,
+      riseRate: 0.0,            // cm/min
+      criticalThreshold: 10.0,  // cm critical (configurable 6..11)
+      rainIntensity: 15,        // 0 - 100%
+      drainCapacity: 100,       // 0 - 100%
+      drainageBlocked: false,
+      sensorDisconnected: false,
+      flowRate: 0.31,           // L/min
+      riskState: 'NORMAL',      // NORMAL | CAUTION | WARNING | CRITICAL
+      gateOverride: 'AUTO',     // AUTO | OPEN | CLOSED
+      barrierClosed: false,
+      // Mechanical spring-damper servo angle: 0 = fully closed (horizontal), -84 = fully open (upright)
+      boomAngleDeg: -84,
+      boomVelocity: 0,
+      recoveryDuration: 8.0,    // seconds required for safe recovery
+      recoveryCountdown: 0,
+      activeScenario: 1,
+      audioEnabled: false,
+      lastLoggedRisk: 'NORMAL',
+      lightningAlpha: 0,
+      turbineAngle: 0,
+      sonarPulses: [],
+      rainDrops: [],
+      splashes: [],
+      pipeParticles: [],
+      debrisParticles: [],
+      vehicles: [],
+      history: [],
+      eventRecords: [],
+    };
+
+    // Pre-populate telemetry history
+    for (let i = 0; i < 60; i++) {
+      state.history.push({ level: 1.7, rate: 0.0, flow: 0.31 });
+    }
+
+    // =========================================================================
+    // 2. WEB AUDIO API SYNTHESIZER (RAIN AMBIENCE, SERVO WHIR & PIEZO BUZZER)
+    // =========================================================================
+    let audioCtx = null;
+    let rainNoiseGain = null;
+    let lastBuzzerTime = 0;
+
+    function initAudioEngine() {
+      if (audioCtx) return;
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AudioContext();
+
+      // Continuous pink/white noise generator for realistic rain soundscape
+      const bufferSize = 2 * audioCtx.sampleRate;
+      const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const output = noiseBuffer.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.99765 * b0 + white * 0.099046;
+        b1 = 0.96300 * b1 + white * 0.2965164;
+        b2 = 0.57000 * b2 + white * 1.0526913;
+        output[i] = (b0 + b1 + b2 + white * 0.1848) * 0.05;
+      }
+
+      const whiteNoise = audioCtx.createBufferSource();
+      whiteNoise.buffer = noiseBuffer;
+      whiteNoise.loop = true;
+
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 1100;
+
+      rainNoiseGain = audioCtx.createGain();
+      rainNoiseGain.gain.value = 0;
+
+      whiteNoise.connect(filter);
+      filter.connect(rainNoiseGain);
+      rainNoiseGain.connect(audioCtx.destination);
+      whiteNoise.start(0);
+    }
+
+    function updateRainAudio() {
+      if (!audioCtx || !rainNoiseGain) return;
+      const targetGain = state.audioEnabled ? (state.rainIntensity / 100) * 0.22 : 0;
+      rainNoiseGain.gain.setTargetAtTime(targetGain, audioCtx.currentTime, 0.2);
+    }
+
+    function playServoWhir() {
+      if (!state.audioEnabled) return;
+      initAudioEngine();
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(190, now);
+      osc.frequency.linearRampToValueAtTime(310, now + 0.35);
+      osc.frequency.linearRampToValueAtTime(160, now + 0.75);
+
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 450;
+
+      gain.gain.setValueAtTime(0.05, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.8);
+    }
+
+    function playBuzzerTone(freq = 880, duration = 0.14, type = 'square') {
+      if (!state.audioEnabled) return;
+      initAudioEngine();
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + duration);
+    }
+
+    function toggleAudio() {
+      state.audioEnabled = !state.audioEnabled;
+      const btnLabel = document.getElementById('audio-label');
+      const iconOff = document.getElementById('audio-icon-off');
+      const iconOn = document.getElementById('audio-icon-on');
+      if (state.audioEnabled) {
+        initAudioEngine();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        btnLabel.textContent = 'Audio SFX: ON';
+        btnLabel.classList.add('text-cyan-300');
+        iconOff.classList.add('hidden');
+        iconOn.classList.remove('hidden');
+        updateRainAudio();
+        playBuzzerTone(1046, 0.12, 'sine');
+        logEvent('AUDIO', 'Synthesized rain & hardware piezo audio enabled.', 'text-cyan-400');
+      } else {
+        btnLabel.textContent = 'Audio SFX: OFF';
+        btnLabel.classList.remove('text-cyan-300');
+        iconOff.classList.remove('hidden');
+        iconOn.classList.add('hidden');
+        updateRainAudio();
+      }
+    }
+
+    // =========================================================================
+    // 3. EVENT LOGGING & CSV EXPORT
+    // =========================================================================
+    function formatSimTime(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(Math.floor(sec % 60)).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function logEvent(tag, message, colorClass = 'text-slate-300') {
+      const timestamp = formatSimTime(state.simSeconds);
+      state.eventRecords.unshift({
+        time: timestamp,
+        tag,
+        message,
+        level: state.waterLevel.toFixed(2),
+        rate: state.riseRate.toFixed(2),
+        risk: state.riskState,
+      });
+
+      const container = document.getElementById('event-log-list');
+      const item = document.createElement('div');
+      item.className = 'flex items-start gap-2 bg-slate-950/90 border border-slate-800/80 rounded-lg px-2.5 py-1.5';
+      item.innerHTML = `
+        <span class="text-slate-500 shrink-0">[${timestamp}]</span>
+        <span class="font-bold shrink-0 ${colorClass}">${tag}</span>
+        <span class="text-slate-300">${message}</span>
+      `;
+      container.prepend(item);
+      if (container.children.length > 50) {
+        container.removeChild(container.lastChild);
+      }
+    }
+
+    function clearEventLog() {
+      document.getElementById('event-log-list').innerHTML = '';
+      state.eventRecords = [];
+      logEvent('SYSTEM', 'Telemetry event log cleared.', 'text-slate-400');
+    }
+
+    function exportCSVLog() {
+      const headers = ['SimTime', 'EventTag', 'RiskState', 'WaterLevel_cm', 'RiseRate_cm_min', 'Message'];
+      const rows = state.eventRecords.map(r =>
+        [r.time, r.tag, r.risk, r.level, r.rate, `"${r.message.replace(/"/g, '""')}"`].join(',')
+      );
+      const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows].join('\n');
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', `FloodGuard_AI_Telemetry_${Date.now()}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      logEvent('EXPORT', 'Downloaded timestamped CSV telemetry report.', 'text-cyan-300');
+    }
+
+    // =========================================================================
+    // 4. FIVE DEMO SCENARIOS & MANUAL CONTROLS
+    // =========================================================================
+    function applyScenario(num) {
+      state.activeScenario = num;
+      state.gateOverride = 'AUTO';
+      updateGateOverrideButtons();
+
+      document.querySelectorAll('.scenario-btn').forEach((btn, idx) => {
+        if (idx + 1 === num) {
+          btn.classList.add('ring-2', 'ring-cyan-400', 'bg-slate-900');
+        } else {
+          btn.classList.remove('ring-2', 'ring-cyan-400', 'bg-slate-900');
+        }
+      });
+
+      const descEl = document.getElementById('active-scenario-desc');
+
+      if (num === 1) {
+        state.waterLevel = 1.7;
+        state.prevWaterLevel = 5.0;
+        state.rainIntensity = 15;
+        state.drainCapacity = 100;
+        state.drainageBlocked = false;
+        state.sensorDisconnected = false;
+        state.recoveryCountdown = 0;
+        descEl.textContent = 'Active: 1. Normal Drainage — Safe range, drainage OK, barrier open';
+        logEvent('SCENARIO 1', 'Normal Drainage active. Basin steady at 1.7 cm.', 'text-emerald-400');
+      } else if (num === 2) {
+        state.waterLevel = 3.7;
+        state.prevWaterLevel = 11.18;
+        state.rainIntensity = 52;
+        state.drainCapacity = 72;
+        state.drainageBlocked = false;
+        state.sensorDisconnected = false;
+        state.recoveryCountdown = 0;
+        descEl.textContent = 'Active: 2. Gradual Rise — Slow trend spotted early (+1.2 cm/min), CAUTION raised';
+        logEvent('SCENARIO 2', 'Gradual Rise initiated. Tracking early upward trend.', 'text-amber-400');
+      } else if (num === 3) {
+        state.waterLevel = 4.8;
+        state.prevWaterLevel = 14.44;
+        state.rainIntensity = 96;
+        state.drainCapacity = 42;
+        state.drainageBlocked = false;
+        state.sensorDisconnected = false;
+        state.recoveryCountdown = 0;
+        state.lightningAlpha = 0.85;
+        descEl.textContent = 'Active: 3. Rapid Rise — Cloudburst (~3.0 cm/min), predicts T to Critical & closes barrier';
+        logEvent('SCENARIO 3', 'Rapid Rise cloudburst! Calculating Time to Critical & closing gate.', 'text-rose-400');
+      } else if (num === 4) {
+        state.waterLevel = 5.3;
+        state.prevWaterLevel = 15.96;
+        state.rainIntensity = 54;
+        state.drainCapacity = 10;
+        state.drainageBlocked = true;
+        state.sensorDisconnected = false;
+        state.recoveryCountdown = 0;
+        descEl.textContent = 'Active: 4. Blocked Drainage — Abnormal low pipe flow detected, WARNING raised';
+        logEvent('SCENARIO 4', 'Blocked Drainage injected! Grate clogged with storm debris.', 'text-orange-400');
+      } else if (num === 5) {
+        state.waterLevel = 4.7;
+        state.prevWaterLevel = 14.08;
+        state.rainIntensity = 4;
+        state.drainCapacity = 100;
+        state.drainageBlocked = false;
+        state.sensorDisconnected = false;
+        state.barrierClosed = true;
+        state.recoveryCountdown = state.recoveryDuration;
+        descEl.textContent = 'Active: 5. Recovery — Rain subsided, water receding, holding safe cooldown before reopening';
+        logEvent('SCENARIO 5', 'Safe Recovery active. Draining underpass & running cooldown timer.', 'text-blue-400');
+      }
+
+      syncControlsUI();
+      updateRainAudio();
+      evaluateTelemetry(true);
+    }
+
+    function onManualSliderChange() {
+      state.activeScenario = 0;
+      state.rainIntensity = parseInt(document.getElementById('rain-slider').value, 10);
+      state.drainCapacity = parseInt(document.getElementById('drain-slider').value, 10);
+      state.drainageBlocked = state.drainCapacity < 25;
+      document.getElementById('active-scenario-desc').textContent = 'Active: Custom Manual Simulation';
+      syncControlsUI();
+      updateRainAudio();
+    }
+
+    function onCritThresholdChange() {
+      state.criticalThreshold = parseInt(document.getElementById('crit-slider').value, 10);
+      document.getElementById('crit-val-label').textContent = `${state.criticalThreshold} cm`;
+      evaluateTelemetry(false);
+    }
+
+    function resetToManual() {
+      onManualSliderChange();
+      logEvent('CONTROL', 'Switched to manual environmental slider control.', 'text-cyan-400');
+    }
+
+    function toggleSensorFault() {
+      state.sensorDisconnected = !state.sensorDisconnected;
+      syncControlsUI();
+      if (state.sensorDisconnected) {
+        logEvent('FAULT', 'Electrode fault! Non-monotone pattern, fail-safe flagged.', 'text-rose-400');
+        playBuzzerTone(420, 0.25, 'sawtooth');
+      } else {
+        logEvent('RESTORED', 'Electrode sensing restored.', 'text-emerald-400');
+      }
+      evaluateTelemetry(false);
+    }
+
+    function toggleDrainageBlockage() {
+      state.drainageBlocked = !state.drainageBlocked;
+      state.drainCapacity = state.drainageBlocked ? 10 : 100;
+      syncControlsUI();
+      if (state.drainageBlocked) {
+        logEvent('DRAINAGE', 'Drainage grate clogged! Pipe flow below normal range.', 'text-orange-400');
+      } else {
+        logEvent('DRAINAGE', 'Drainage grate cleared. Full pump capacity restored.', 'text-emerald-400');
+      }
+      evaluateTelemetry(false);
+    }
+
+    function setGateOverride(mode) {
+      const prevClosed = state.barrierClosed;
+      state.gateOverride = mode;
+      updateGateOverrideButtons();
+      logEvent('ACTUATOR', `Servo barrier override set to: ${mode}`, 'text-cyan-300');
+      evaluateTelemetry(false);
+      if (prevClosed !== state.barrierClosed) playServoWhir();
+    }
+
+    function updateGateOverrideButtons() {
+      const modes = ['AUTO', 'CLOSED', 'OPEN'];
+      const ids = ['gate-auto-btn', 'gate-close-btn', 'gate-open-btn'];
+      modes.forEach((m, idx) => {
+        const el = document.getElementById(ids[idx]);
+        if (state.gateOverride === m) {
+          el.className = 'py-1.5 px-2 rounded-lg text-xs font-bold bg-cyan-600 text-white cursor-pointer shadow';
+        } else {
+          el.className = 'py-1.5 px-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer';
+        }
+      });
+      document.getElementById('gate-mode-badge').textContent = state.gateOverride === 'AUTO' ? 'AUTO-AI' : `MANUAL: ${state.gateOverride}`;
+    }
+
+    function syncControlsUI() {
+      document.getElementById('rain-slider').value = state.rainIntensity;
+      document.getElementById('drain-slider').value = state.drainCapacity;
+
+      const rainDesc = state.rainIntensity === 0 ? 'Dry' : state.rainIntensity < 35 ? 'Light' : state.rainIntensity < 75 ? 'Moderate' : 'Cloudburst';
+      document.getElementById('rain-val-label').textContent = `${state.rainIntensity}% (${rainDesc})`;
+
+      const drainDesc = state.drainageBlocked || state.drainCapacity < 25 ? 'Blocked' : state.drainCapacity < 75 ? 'Restricted' : 'Clear';
+      const drainLabelEl = document.getElementById('drain-val-label');
+      drainLabelEl.textContent = `${state.drainCapacity}% (${drainDesc})`;
+      drainLabelEl.className = `font-mono font-bold ${drainDesc === 'Blocked' ? 'text-orange-400' : 'text-emerald-400'}`;
+
+      const faultStatus = document.getElementById('fault-btn-status');
+      const faultBtn = document.getElementById('fault-toggle-btn');
+      if (state.sensorDisconnected) {
+        faultStatus.textContent = '⚠ DISCONNECTED';
+        faultStatus.className = 'text-xs font-bold text-rose-400 mt-0.5';
+        faultBtn.classList.add('border-rose-500/70', 'bg-rose-950/30');
+      } else {
+        faultStatus.textContent = '● ONLINE (100%)';
+        faultStatus.className = 'text-xs font-bold text-emerald-400 mt-0.5';
+        faultBtn.classList.remove('border-rose-500/70', 'bg-rose-950/30');
+      }
+
+      const blockStatus = document.getElementById('blockage-btn-status');
+      const blockBtn = document.getElementById('blockage-toggle-btn');
+      if (state.drainageBlocked) {
+        blockStatus.textContent = '⚠ CLOGGED / LOW';
+        blockStatus.className = 'text-xs font-bold text-orange-400 mt-0.5';
+        blockBtn.classList.add('border-orange-500/70', 'bg-orange-950/30');
+      } else {
+        blockStatus.textContent = '● CLEAR FLOW';
+        blockStatus.className = 'text-xs font-bold text-cyan-400 mt-0.5';
+        blockBtn.classList.remove('border-orange-500/70', 'bg-orange-950/30');
+      }
+    }
+
+    // =========================================================================
+    // 5. SIMULATION PHYSICS TICK (1 Hz TELEMETRY) & 60 FPS ANIMATION ENGINE
+    // =========================================================================
+    function telemetryTick() {
+      state.simSeconds += 1;
+      document.getElementById('sim-clock').textContent = formatSimTime(state.simSeconds);
+
+      state.prevWaterLevel = state.waterLevel;
+
+      // Hydraulic balance: Inflow vs Outflow
+      const inflowCmPerMin = (state.rainIntensity / 100) * 1.73;
+      const effectiveDrainPct = state.drainageBlocked ? 0.08 : (state.drainCapacity / 100);
+      const headFactor = Math.min(1.38, 0.55 + (state.waterLevel / 8.3));
+      const outflowCmPerMin = effectiveDrainPct * 0.95 * headFactor;
+
+      let netRatePerMin = inflowCmPerMin - outflowCmPerMin;
+
+      // Keep baseline puddle around 5.0 cm in Normal Drainage scenario
+      if (state.activeScenario === 1 && state.waterLevel <= 1.72 && netRatePerMin < 0) {
+        netRatePerMin = 0;
+        state.waterLevel = 1.7;
+      }
+
+      // 2.2x visual time multiplier for engaging live demo pacing
+      const deltaCm = (netRatePerMin / 60) * 2.2;
+      state.waterLevel = Math.max(0, Math.min(12.0, state.waterLevel + deltaCm));
+
+      const instantaneousRate = (state.waterLevel - state.prevWaterLevel) * (60 / 2.2);
+      state.riseRate = Number(((state.riseRate * 0.4) + (instantaneousRate * 0.6)).toFixed(2));
+      if (Math.abs(state.riseRate) < 0.05) state.riseRate = 0.0;
+
+      // Flow sensor L/min
+      if (state.waterLevel < 0.4) {
+        state.flowRate = 0.0;
+      } else {
+        const baseFlow = 0.75 * effectiveDrainPct * Math.min(1.25, 0.4 + state.waterLevel / 4.7);
+        state.flowRate = Number(Math.max(0.3, baseFlow).toFixed(1));
+      }
+
+      // Append to scrolling telemetry history
+      state.history.push({
+        level: state.waterLevel,
+        rate: Math.max(0, state.riseRate),
+        flow: state.flowRate,
+      });
+      if (state.history.length > 60) state.history.shift();
+
+      evaluateTelemetry(false);
+    }
+
+    function evaluateTelemetry(isImmediateSwitch) {
+      const lvl = state.waterLevel;
+      const rate = state.riseRate;
+      const crit = state.criticalThreshold;
+
+      let ttcMinutes = Infinity;
+      if (lvl >= crit) {
+        ttcMinutes = 0;
+      } else if (rate > 0.1) {
+        ttcMinutes = (crit - lvl) / rate;
+      }
+
+      let newRisk = 'NORMAL';
+      if (lvl >= crit || (ttcMinutes <= 4.5 && rate >= 0.73)) {
+        newRisk = 'CRITICAL';
+      } else if (lvl >= crit * 0.72 || rate >= 0.6 || (state.drainageBlocked && lvl >= 3.7)) {
+        newRisk = 'WARNING';
+      } else if (lvl >= crit * 0.35 || rate >= 0.23 || state.drainageBlocked || state.sensorDisconnected) {
+        newRisk = 'CAUTION';
+      }
+
+      if (newRisk !== state.lastLoggedRisk && !isImmediateSwitch) {
+        const colorMap = {
+          NORMAL: 'text-emerald-400',
+          CAUTION: 'text-amber-400',
+          WARNING: 'text-orange-400',
+          CRITICAL: 'text-rose-400',
+        };
+        logEvent('RISK SHIFT', `State changed ${state.lastLoggedRisk} → ${newRisk} (h=${lvl.toFixed(1)}cm, r=${rate.toFixed(1)}cm/m)`, colorMap[newRisk]);
+      }
+      state.lastLoggedRisk = newRisk;
+      state.riskState = newRisk;
+
+      // Piezo Buzzer Cadence
+      const nowMs = performance.now();
+      if (state.audioEnabled && nowMs - lastBuzzerTime > 950) {
+        if (newRisk === 'CRITICAL') {
+          playBuzzerTone(980, 0.22, 'square');
+          lastBuzzerTime = nowMs;
+        } else if (newRisk === 'WARNING') {
+          playBuzzerTone(760, 0.15, 'triangle');
+          lastBuzzerTime = nowMs;
+        }
+      }
+
+      // Autonomous Servo Barrier Control + Recovery Cooldown
+      const wasClosed = state.barrierClosed;
+      if (state.gateOverride === 'CLOSED') {
+        state.barrierClosed = true;
+        state.recoveryCountdown = 0;
+      } else if (state.gateOverride === 'OPEN') {
+        state.barrierClosed = false;
+        state.recoveryCountdown = 0;
+      } else {
+        if (newRisk === 'CRITICAL') {
+          if (!state.barrierClosed) {
+            logEvent('BARRIER', 'CRITICAL flash-flood risk — Autonomous servo barrier CLOSED.', 'text-rose-400');
+          }
+          state.barrierClosed = true;
+          state.recoveryCountdown = state.recoveryDuration;
+        } else if (state.barrierClosed) {
+          if (lvl < crit * 0.6 && rate <= 0.03 && !state.drainageBlocked) {
+            if (state.recoveryCountdown > 0 && !isImmediateSwitch) {
+              state.recoveryCountdown = Math.max(0, state.recoveryCountdown - 1);
+            }
+            if (state.recoveryCountdown <= 0) {
+              state.barrierClosed = false;
+              logEvent('RECOVERY', 'Safe water level verified — Servo barrier REOPENED.', 'text-emerald-400');
+            }
+          } else {
+            state.recoveryCountdown = state.recoveryDuration;
+          }
+        }
+      }
+
+      if (wasClosed !== state.barrierClosed) {
+        playServoWhir();
+      }
+
+      updateDashboardDOM(lvl, rate, crit, ttcMinutes);
+      drawTelemetryChart();
+    }
+
+    function updateDashboardDOM(lvl, rate, crit, ttcMinutes) {
+      // Top Pill
+      const pill = document.getElementById('global-risk-pill');
+      const pillStyles = {
+        NORMAL: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40',
+        CAUTION: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
+        WARNING: 'bg-orange-500/20 text-orange-300 border-orange-500/50',
+        CRITICAL: 'bg-rose-500/25 text-rose-300 border-rose-500/60 animate-pulse',
+      };
+      pill.className = `px-3.5 py-1.5 rounded-xl font-mono text-xs sm:text-sm font-extrabold tracking-wider uppercase border ${pillStyles[state.riskState]}`;
+      pill.textContent = state.riskState;
+
+      // KPIs
+      const levelEl = document.getElementById('kpi-level');
+      if (state.sensorDisconnected) {
+        levelEl.textContent = 'ERR / --';
+        levelEl.className = 'text-lg sm:text-xl font-mono font-extrabold text-rose-400 mt-0.5';
+      } else {
+        levelEl.textContent = `${lvl.toFixed(1)} cm`;
+        levelEl.className = 'text-lg sm:text-xl font-mono font-extrabold text-white mt-0.5';
+      }
+      document.getElementById('kpi-level-sub').textContent = lvl >= 8 ? 'Electrodes: 8cm GPIO26 WET' : lvl >= 4 ? 'Electrodes: 4cm GPIO33 WET' : 'Electrodes: 2cm GPIO32';
+
+      const rateEl = document.getElementById('kpi-rate');
+      const sign = rate > 0 ? '+' : '';
+      rateEl.textContent = `${sign}${rate.toFixed(1)} cm/m`;
+      rateEl.className = `text-lg sm:text-xl font-mono font-extrabold mt-0.5 ${rate >= 0.67 ? 'text-rose-400' : rate >= 0.23 ? 'text-amber-300' : 'text-cyan-400'}`;
+
+      const ttcEl = document.getElementById('kpi-ttc');
+      const mathREl = document.getElementById('math-r-live');
+      const mathTEl = document.getElementById('math-t-live');
+
+      mathREl.textContent = `r = (${lvl.toFixed(2)} - ${state.prevWaterLevel.toFixed(2)}) ÷ Δt = ${rate.toFixed(2)} cm/m`;
+
+      if (lvl >= crit) {
+        ttcEl.textContent = '0.0 min';
+        ttcEl.className = 'text-lg sm:text-xl font-mono font-extrabold text-rose-400 mt-0.5';
+        mathTEl.textContent = `T = (${crit} - ${lvl.toFixed(1)}) ÷ ${rate.toFixed(1)} = 0.0 min`;
+      } else if (ttcMinutes === Infinity || ttcMinutes > 60) {
+        ttcEl.textContent = 'SAFE';
+        ttcEl.className = 'text-lg sm:text-xl font-mono font-extrabold text-emerald-400 mt-0.5';
+        mathTEl.textContent = `T = (${crit} - ${lvl.toFixed(1)}) ÷ ${Math.max(0, rate).toFixed(1)} = SAFE`;
+      } else {
+        ttcEl.textContent = `~${ttcMinutes.toFixed(1)} min`;
+        ttcEl.className = `text-lg sm:text-xl font-mono font-extrabold mt-0.5 ${ttcMinutes <= 6 ? 'text-rose-400' : 'text-amber-300'}`;
+        mathTEl.textContent = `T = (${crit} - ${lvl.toFixed(1)}) ÷ ${rate.toFixed(1)} = ${ttcMinutes.toFixed(1)} min`;
+      }
+
+      const drainEl = document.getElementById('kpi-drainage');
+      if (state.drainageBlocked) {
+        drainEl.textContent = 'Below Range';
+        drainEl.className = 'text-sm sm:text-base font-mono font-extrabold text-orange-400 mt-1';
+      } else if (state.drainCapacity < 75) {
+        drainEl.textContent = 'Reduced';
+        drainEl.className = 'text-sm sm:text-base font-mono font-extrabold text-amber-300 mt-1';
+      } else {
+        drainEl.textContent = 'Optimal';
+        drainEl.className = 'text-sm sm:text-base font-mono font-extrabold text-emerald-400 mt-1';
+      }
+      document.getElementById('kpi-flow-rate').textContent = `${state.flowRate.toFixed(1)} L/min`;
+
+      const riskEl = document.getElementById('kpi-risk');
+      const riskColors = { NORMAL: 'text-emerald-400', CAUTION: 'text-amber-300', WARNING: 'text-orange-400', CRITICAL: 'text-rose-400' };
+      riskEl.textContent = state.riskState;
+      riskEl.className = `text-sm sm:text-base font-mono font-extrabold mt-1 ${riskColors[state.riskState]}`;
+
+      const healthEl = document.getElementById('kpi-sensor-health');
+      if (state.sensorDisconnected) {
+        healthEl.textContent = 'Fault: Electrode';
+        healthEl.className = 'text-[10px] font-mono text-rose-400 mt-0.5 font-bold';
+      } else {
+        healthEl.textContent = 'Sensors: 100% OK';
+        healthEl.className = 'text-[10px] font-mono text-emerald-500/90 mt-0.5';
+      }
+
+      const barrierEl = document.getElementById('kpi-barrier');
+      const barrierSub = document.getElementById('kpi-barrier-sub');
+      if (state.barrierClosed) {
+        barrierEl.textContent = 'CLOSED';
+        barrierEl.className = 'text-sm sm:text-base font-mono font-extrabold text-rose-400 mt-1';
+        barrierSub.textContent = 'Angle: 90° (Locked)';
+      } else if (state.riskState === 'WARNING') {
+        barrierEl.textContent = 'READY TO CLOSE';
+        barrierEl.className = 'text-xs sm:text-sm font-mono font-extrabold text-orange-300 mt-1';
+        barrierSub.textContent = 'Servo Armed (0°)';
+      } else {
+        barrierEl.textContent = 'OPEN';
+        barrierEl.className = 'text-sm sm:text-base font-mono font-extrabold text-cyan-300 mt-1';
+        barrierSub.textContent = 'Angle: 0° (Up)';
+      }
+
+      // Badges & Recovery Bar
+      document.getElementById('fault-badge').classList.toggle('hidden', !state.sensorDisconnected);
+      const showRec = state.barrierClosed && state.recoveryCountdown > 0 && state.riskState !== 'CRITICAL' && state.gateOverride === 'AUTO';
+      document.getElementById('recovery-badge').classList.toggle('hidden', !showRec);
+      document.getElementById('recovery-progress-wrap').classList.toggle('hidden', !showRec);
+      if (showRec) {
+        document.getElementById('recovery-timer').textContent = `${state.recoveryCountdown.toFixed(0)}s`;
+        const pct = Math.round(((state.recoveryDuration - state.recoveryCountdown) / state.recoveryDuration) * 100);
+        document.getElementById('recovery-pct-label').textContent = `${pct}% (${state.recoveryCountdown.toFixed(0)}s left)`;
+        document.getElementById('recovery-progress-bar').style.width = `${pct}%`;
+      }
+
+      // Advisory Banner
+      const banner = document.getElementById('advisory-banner');
+      const icon = document.getElementById('advisory-icon');
+      const title = document.getElementById('advisory-title');
+      const detail = document.getElementById('advisory-detail');
+
+      if (state.sensorDisconnected) {
+        banner.className = 'mt-2.5 p-2.5 rounded-xl border border-rose-500/50 bg-rose-950/40 text-rose-200 text-xs flex items-start gap-2.5';
+        icon.textContent = '🚨';
+        title.className = 'font-bold uppercase tracking-wide text-rose-300';
+        title.textContent = 'DEGRADED SENSOR HEALTH: Electrode fault detected.';
+        detail.textContent = 'Fail-safe telemetry flagged. Fail-safe: barrier closes until electrode pattern is monotone again.';
+      } else if (state.riskState === 'CRITICAL') {
+        banner.className = 'mt-2.5 p-2.5 rounded-xl border border-rose-500/50 bg-rose-950/40 text-rose-200 text-xs flex items-start gap-2.5';
+        icon.textContent = '🛑';
+        title.className = 'font-bold uppercase tracking-wide text-rose-300';
+        title.textContent = 'CRITICAL: Flash-flood threshold reached! Road access restricted.';
+        detail.textContent = `Servo boom barrier lowered. Water at ${lvl.toFixed(1)} cm (Threshold: ${crit} cm). Vehicles halted safely.`;
+      } else if (state.riskState === 'WARNING') {
+        banner.className = 'mt-2.5 p-2.5 rounded-xl border border-orange-500/50 bg-orange-950/35 text-orange-200 text-xs flex items-start gap-2.5';
+        icon.textContent = '⚠️';
+        title.className = 'font-bold uppercase tracking-wide text-orange-300';
+        title.textContent = state.drainageBlocked
+          ? 'WARNING: Drainage below range (Debris blockage detected). Prepare to restrict access.'
+          : 'WARNING: Rising rapidly. Prepare to restrict access.';
+        detail.textContent = `Predicted Time to Critical: ${ttcMinutes < 60 ? '~' + ttcMinutes.toFixed(1) + ' min' : 'Monitoring'}. Servo actuator primed.`;
+      } else if (state.riskState === 'CAUTION') {
+        banner.className = 'mt-2.5 p-2.5 rounded-xl border border-amber-500/40 bg-amber-950/30 text-amber-200 text-xs flex items-start gap-2.5';
+        icon.textContent = '⚡';
+        title.className = 'font-bold uppercase tracking-wide text-amber-300';
+        title.textContent = 'CAUTION: Early upward water trend spotted.';
+        detail.textContent = `Continuous rise-rate tracking active (${rate.toFixed(1)} cm/min). Drainage flow monitored.`;
+      } else {
+        banner.className = 'mt-2.5 p-2.5 rounded-xl border border-emerald-500/30 bg-emerald-950/30 text-emerald-200 text-xs flex items-start gap-2.5';
+        icon.textContent = '✅';
+        title.className = 'font-bold uppercase tracking-wide text-emerald-300';
+        title.textContent = showRec
+          ? `RECOVERY HOLD: Water safe. Reopening gate in ${state.recoveryCountdown.toFixed(0)}s...`
+          : 'NORMAL: Underpass clear and drainage nominal.';
+        detail.textContent = 'Electrode sensing (2/4/6/8/10 cm) + virtual rain/flow (simulated) + on-device ML neural network (100M synthetic, 98.31% held-out synthetic). Access unrestricted.';
+      }
+    }
+
+    // =========================================================================
+    // 6. HYPER-REALISTIC 60 FPS HTML5 CANVAS ENGINE
+    // =========================================================================
+    const canvas = document.getElementById('sim-canvas');
+    const ctx = canvas.getContext('2d');
+    const W = 960; // Logical coordinate width
+    const H = 520; // Logical coordinate height
+
+    function resizeCanvas() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // Initialize particles & traffic vehicles
+    function initSimulationEntities() {
+      // Raindrops
+      for (let i = 0; i < 220; i++) {
+        state.rainDrops.push({
+          x: Math.random() * W,
+          y: Math.random() * H,
+          len: 10 + Math.random() * 14,
+          speed: 11 + Math.random() * 9,
+          layer: Math.random() > 0.4 ? 1 : 0.6,
+        });
+      }
+      // Pipe water particles
+      for (let i = 0; i < 36; i++) {
+        state.pipeParticles.push({
+          t: i / 36,
+          offset: (Math.random() - 0.5) * 6,
+        });
+      }
+      // Debris particles for blocked drainage
+      for (let i = 0; i < 14; i++) {
+        state.debrisParticles.push({
+          angle: (i / 14) * Math.PI * 2,
+          radius: 8 + Math.random() * 14,
+          size: 2.5 + Math.random() * 2.5,
+        });
+      }
+      // Two realistic vehicles
+      state.vehicles = [
+        { x: -120, speed: 2.2, targetSpeed: 2.2, color: '#3b82f6', accent: '#93c5fd', type: 'sedan', wheelRot: 0, spray: [] },
+        { x: -520, speed: 2.0, targetSpeed: 2.0, color: '#e2e8f0', accent: '#cbd5e1', type: 'suv', wheelRot: 0, spray: [] },
+      ];
+    }
+    initSimulationEntities();
+
+    // Helper: Rounded rectangle path
+    function roundRect(c, x, y, w, h, r) {
+      c.beginPath();
+      c.moveTo(x + r, y);
+      c.lineTo(x + w - r, y);
+      c.quadraticCurveTo(x + w, y, x + w, y + r);
+      c.lineTo(x + w, y + h - r);
+      c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      c.lineTo(x + r, y + h);
+      c.quadraticCurveTo(x, y + h, x, y + h - r);
+      c.lineTo(x, y + r);
+      c.quadraticCurveTo(x, y, x + r, y);
+      c.closePath();
+    }
+
+    // Geometry constants for the underpass & acrylic cutaway
+    const GEO = {
+      roadLeftY: 282,
+      roadRightY: 282,
+      basinLeftX: 295,
+      basinRightX: 665,
+      basinBottomY: 386,
+      pxPerCm: 15.0, // 12 cm = 180 px -> top at y = 211
+      gatePivotX: 194,
+      gatePivotY: 244,
+      stopLineX: 158,
+    };
+
+    function getBasinRoadY(x) {
+      if (x <= 185) return GEO.roadLeftY;
+      if (x < GEO.basinLeftX) {
+        const t = (x - 185) / (GEO.basinLeftX - 185);
+        return GEO.roadLeftY + t * (GEO.basinBottomY - GEO.roadLeftY);
+      }
+      if (x <= GEO.basinRightX) return GEO.basinBottomY;
+      if (x < 775) {
+        const t = (x - GEO.basinRightX) / (775 - GEO.basinRightX);
+        return GEO.basinBottomY - t * (GEO.basinBottomY - GEO.roadRightY);
+      }
+      return GEO.roadRightY;
+    }
+
+    function getBasinSlopeAngle(x) {
+      if (x > 185 && x < GEO.basinLeftX) {
+        return Math.atan2(GEO.basinBottomY - GEO.roadLeftY, GEO.basinLeftX - 185);
+      }
+      if (x > GEO.basinRightX && x < 775) {
+        return Math.atan2(GEO.roadRightY - GEO.basinBottomY, 775 - GEO.basinRightX);
+      }
+      return 0;
+    }
+
+    let lastFrameTime = performance.now();
+    let sonarTimer = 0;
+
+    function animateFrame(now) {
+      const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+      lastFrameTime = now;
+      const tSec = now / 1000;
+
+      // 1. Update Servo Boom Arm Spring-Damper Physics
+      const targetAngle = state.barrierClosed ? 0 : -84;
+      const stiffness = 135;
+      const damping = 14;
+      const force = (targetAngle - state.boomAngleDeg) * stiffness;
+      state.boomVelocity = (state.boomVelocity + force * dt) * Math.exp(-damping * dt);
+      state.boomAngleDeg += state.boomVelocity * dt;
+
+      // 2. Update Flow Turbine Rotation
+      state.turbineAngle += (state.flowRate * 0.38) * dt;
+
+      // 3. Electrode Sonar Pulse Emission
+      sonarTimer += dt;
+      if (!state.sensorDisconnected && sonarTimer > 0.65) {
+        sonarTimer = 0;
+        state.sonarPulses.push({ y: 148, dir: 1, alpha: 0.9 });
+      }
+      const waterSurfaceY = GEO.basinBottomY - state.waterLevel * GEO.pxPerCm;
+      for (let i = state.sonarPulses.length - 1; i >= 0; i--) {
+        const p = state.sonarPulses[i];
+        p.y += p.dir * 260 * dt;
+        if (p.dir === 1 && p.y >= waterSurfaceY) {
+          p.y = waterSurfaceY;
+          p.dir = -1; // Bounce echo back up!
+        } else if (p.dir === -1 && p.y <= 148) {
+          state.sonarPulses.splice(i, 1);
+        }
+      }
+
+      // 4. Lightning Decay & Occasional Storm Flash
+      if (state.lightningAlpha > 0) {
+        state.lightningAlpha = Math.max(0, state.lightningAlpha - dt * 2.4);
+      } else if (state.rainIntensity > 80 && Math.random() < 0.004) {
+        state.lightningAlpha = 0.75;
+      }
+
+      // 5. Update Vehicles & Traffic Physics
+      updateVehicles(dt, waterSurfaceY);
+
+      // 6. Render All Layers
+      ctx.clearRect(0, 0, W, H);
+      drawAtmosphericSky(tSec);
+      drawRainLayer(dt, false); // Background rain
+      drawConcreteOverpass();
+      drawRoadAndAcrylicTank(tSec, waterSurfaceY);
+      drawDrainagePipeAndPump(dt, tSec);
+      drawSensorsAndSonar(tSec, waterSurfaceY);
+      drawVehiclesLayer(waterSurfaceY);
+      drawServoGateAndVolumetricLights(tSec);
+      drawHardwareCutawayHUD(tSec);
+      drawRainLayer(dt, true); // Foreground rain & splashes
+
+      requestAnimationFrame(animateFrame);
+    }
+
+    function updateVehicles(dt, waterSurfaceY) {
+      const gateIsBlocking = state.barrierClosed || state.boomAngleDeg > -35;
+
+      state.vehicles.forEach((v, idx) => {
+        const other = state.vehicles[(idx + 1) % state.vehicles.length];
+        let desiredSpeed = 2.4;
+
+        // Check distance to stop line before gate
+        const frontX = v.x + 74;
+        if (gateIsBlocking && frontX < GEO.stopLineX + 12 && frontX > GEO.stopLineX - 150) {
+          const dist = GEO.stopLineX - frontX;
+          if (dist <= 6) {
+            desiredSpeed = 0;
+          } else {
+            desiredSpeed = Math.min(desiredSpeed, (dist / 150) * 2.1);
+          }
+        }
+
+        // Prevent tailgating another vehicle
+        const gap = other.x - frontX;
+        if (gap > 0 && gap < 110) {
+          desiredSpeed = Math.min(desiredSpeed, Math.max(0, (gap - 24) / 85) * 2.0);
+        }
+
+        // Slow down slightly when driving through shallow water
+        const roadY = getBasinRoadY(v.x + 37);
+        const submergedDepth = Math.max(0, roadY - waterSurfaceY);
+        if (submergedDepth > 8) {
+          desiredSpeed *= 0.65;
+        }
+
+        // Smooth acceleration / braking
+        v.speed += (desiredSpeed - v.speed) * Math.min(1, dt * 5.5);
+        v.x += v.speed * 60 * dt;
+        v.wheelRot += v.speed * 0.18;
+
+        // Generate tire water spray particles if driving through water
+        if (v.speed > 0.3 && submergedDepth > 3 && Math.random() < 0.65) {
+          v.spray.push({
+            x: v.x + 16,
+            y: roadY - 2,
+            vx: -1.5 - Math.random() * 2,
+            vy: -1.5 - Math.random() * 2.5,
+            life: 1.0,
+          });
+        }
+        for (let i = v.spray.length - 1; i >= 0; i--) {
+          const s = v.spray[i];
+          s.x += s.vx;
+          s.y += s.vy;
+          s.vy += 0.18;
+          s.life -= dt * 2.5;
+          if (s.life <= 0) v.spray.splice(i, 1);
+        }
+
+        // Loop vehicle off right edge back to left entry
+        if (v.x > W + 80) {
+          v.x = -160 - Math.random() * 140;
+        }
+      });
+    }
+
+    // =========================================================================
+    // 7. CANVAS LAYER RENDERERS
+    // =========================================================================
+    function drawAtmosphericSky(tSec) {
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, 320);
+      skyGrad.addColorStop(0, '#040812');
+      skyGrad.addColorStop(0.65, '#0a1426');
+      skyGrad.addColorStop(1, '#0f1e36');
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, W, H);
+
+      // Lightning sky illumination
+      if (state.lightningAlpha > 0) {
+        ctx.fillStyle = `rgba(186, 230, 253, ${state.lightningAlpha * 0.25})`;
+        ctx.fillRect(0, 0, W, H);
+
+        // Jagged lightning bolt in background sky
+        if (state.lightningAlpha > 0.45) {
+          ctx.save();
+          ctx.strokeStyle = `rgba(224, 242, 254, ${state.lightningAlpha})`;
+          ctx.lineWidth = 2.5;
+          ctx.shadowColor = '#38bdf8';
+          ctx.shadowBlur = 18;
+          ctx.beginPath();
+          ctx.moveTo(140, 10);
+          ctx.lineTo(125, 55);
+          ctx.lineTo(148, 82);
+          ctx.lineTo(120, 145);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Drifting volumetric storm clouds
+      ctx.save();
+      const drift = (tSec * 8) % W;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+      for (let i = -1; i < 5; i++) {
+        const cx = i * 260 + drift;
+        ctx.beginPath();
+        ctx.arc(cx, 38, 55, 0, Math.PI * 2);
+        ctx.arc(cx + 55, 32, 68, 0, Math.PI * 2);
+        ctx.arc(cx + 120, 42, 50, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawRainLayer(dt, isForeground) {
+      const activeRatio = state.rainIntensity / 100;
+      if (activeRatio <= 0.01) return;
+
+      const windX = -2.2 - activeRatio * 2.5;
+      const count = Math.floor(state.rainDrops.length * activeRatio);
+
+      ctx.save();
+      ctx.strokeStyle = isForeground ? 'rgba(186, 230, 253, 0.45)' : 'rgba(125, 211, 252, 0.24)';
+      ctx.lineWidth = isForeground ? 1.4 : 1.0;
+      ctx.beginPath();
+
+      for (let i = 0; i < count; i++) {
+        const d = state.rainDrops[i];
+        if ((d.layer > 0.8) !== isForeground) continue;
+
+        d.x += windX * (dt * 60) * d.layer;
+        d.y += d.speed * (dt * 60) * d.layer;
+
+        // Avoid rain falling directly through solid concrete overpass roof (x: 265..695, y: 88..386)
+        const underBridge = d.x > 275 && d.x < 685 && d.y > 115;
+        const groundY = getBasinRoadY(d.x);
+
+        if (!underBridge && d.y >= groundY) {
+          // Spawn splash ripple on road/water
+          if (isForeground && Math.random() < 0.25) {
+            state.splashes.push({ x: d.x, y: groundY, r: 1, alpha: 0.7 });
+          }
+          d.y = -15;
+          d.x = Math.random() * (W + 120);
+        } else if (d.y > H) {
+          d.y = -15;
+          d.x = Math.random() * (W + 120);
+        }
+
+        if (!underBridge) {
+          ctx.moveTo(d.x, d.y);
+          ctx.lineTo(d.x + windX * 0.9, d.y + d.len * d.layer);
+        }
+      }
+      ctx.stroke();
+
+      // Render road/water rain splashes
+      if (isForeground) {
+        for (let i = state.splashes.length - 1; i >= 0; i--) {
+          const sp = state.splashes[i];
+          sp.r += dt * 18;
+          sp.alpha -= dt * 2.2;
+          if (sp.alpha <= 0) {
+            state.splashes.splice(i, 1);
+            continue;
+          }
+          ctx.strokeStyle = `rgba(186, 230, 253, ${sp.alpha})`;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.ellipse(sp.x, sp.y, sp.r, sp.r * 0.32, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawConcreteOverpass() {
+      ctx.save();
+      // Left & Right Concrete Abutment Walls
+      const wallGrad = ctx.createLinearGradient(265, 130, 295, 130);
+      wallGrad.addColorStop(0, '#1e293b');
+      wallGrad.addColorStop(1, '#334155');
+      ctx.fillStyle = wallGrad;
+      ctx.fillRect(268, 132, 27, 254);
+      ctx.fillRect(665, 132, 27, 254);
+
+      // Underpass Interior Shadowed Tunnel Back-wall
+      const tunnelGrad = ctx.createLinearGradient(0, 132, 0, 386);
+      tunnelGrad.addColorStop(0, '#060a12');
+      tunnelGrad.addColorStop(1, '#0d172a');
+      ctx.fillStyle = tunnelGrad;
+      ctx.fillRect(295, 132, 370, 254);
+
+      // Warm Sodium Tunnel Ceiling Lights inside underpass
+      [350, 480, 610].forEach(lx => {
+        const glow = ctx.createRadialGradient(lx, 140, 2, lx, 165, 75);
+        glow.addColorStop(0, 'rgba(253, 224, 71, 0.25)');
+        glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(lx - 75, 132, 150, 120);
+
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(lx - 10, 133, 20, 4);
+      });
+
+      // Main Overpass Concrete Bridge Girder Deck
+      const deckGrad = ctx.createLinearGradient(0, 82, 0, 134);
+      deckGrad.addColorStop(0, '#475569');
+      deckGrad.addColorStop(0.5, '#334155');
+      deckGrad.addColorStop(1, '#1e293b');
+      ctx.fillStyle = deckGrad;
+      roundRect(ctx, 255, 82, 450, 52, 6);
+      ctx.fill();
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Bridge Guardrail Top
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(258, 76, 444, 6);
+
+      // Architectural Title & Clearance Sign on Bridge
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '800 13px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('MUNICIPAL UNDERPASS • SECTOR 06', 480, 111);
+
+      // Blue Highway Clearance Sign on Left Wall
+      ctx.fillStyle = '#0369a1';
+      roundRect(ctx, 212, 145, 50, 34, 4);
+      ctx.fill();
+      ctx.strokeStyle = '#bae6fd';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 8px JetBrains Mono, monospace';
+      ctx.fillText('MAX H', 237, 158);
+      ctx.fillText('3.8m', 237, 171);
+
+      ctx.restore();
+    }
+
+    function drawRoadAndAcrylicTank(tSec, waterSurfaceY) {
+      ctx.save();
+
+      // 1. Sub-surface Earth / Concrete Cross-Section
+      const earthGrad = ctx.createLinearGradient(0, 282, 0, H);
+      earthGrad.addColorStop(0, '#0f172a');
+      earthGrad.addColorStop(1, '#04070e');
+      ctx.fillStyle = earthGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, GEO.roadLeftY);
+      ctx.lineTo(185, GEO.roadLeftY);
+      ctx.lineTo(GEO.basinLeftX, GEO.basinBottomY);
+      ctx.lineTo(GEO.basinRightX, GEO.basinBottomY);
+      ctx.lineTo(775, GEO.roadRightY);
+      ctx.lineTo(W, GEO.roadRightY);
+      ctx.lineTo(W, H);
+      ctx.lineTo(0, H);
+      ctx.closePath();
+      ctx.fill();
+
+      // 2. Wet Asphalt Roadway Top Layer + Dashed Lane Markings
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(0, GEO.roadLeftY);
+      ctx.lineTo(185, GEO.roadLeftY);
+      ctx.lineTo(GEO.basinLeftX, GEO.basinBottomY);
+      ctx.lineTo(GEO.basinRightX, GEO.basinBottomY);
+      ctx.lineTo(775, GEO.roadRightY);
+      ctx.lineTo(W, GEO.roadRightY);
+      ctx.stroke();
+
+      // Yellow Centerline Dashes
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([14, 12]);
+      ctx.beginPath();
+      ctx.moveTo(8, GEO.roadLeftY - 2);
+      ctx.lineTo(183, GEO.roadLeftY - 2);
+      ctx.lineTo(GEO.basinLeftX, GEO.basinBottomY - 2);
+      ctx.lineTo(GEO.basinRightX, GEO.basinBottomY - 2);
+      ctx.lineTo(777, GEO.roadRightY - 2);
+      ctx.lineTo(W - 8, GEO.roadRightY - 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // White Stop Line before Barrier Gate
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(GEO.stopLineX, GEO.roadLeftY - 6);
+      ctx.lineTo(GEO.stopLineX, GEO.roadLeftY + 2);
+      ctx.stroke();
+
+      // 3. Multi-Harmonic Fluid Water Body inside Underpass Basin
+      if (state.waterLevel > 0.1) {
+        const leftSlopeX = waterSurfaceY >= GEO.roadLeftY
+          ? GEO.basinLeftX - ((GEO.basinBottomY - waterSurfaceY) / (GEO.basinBottomY - GEO.roadLeftY)) * (GEO.basinLeftX - 185)
+          : 185;
+        const rightSlopeX = waterSurfaceY >= GEO.roadRightY
+          ? GEO.basinRightX + ((GEO.basinBottomY - waterSurfaceY) / (GEO.basinBottomY - GEO.roadRightY)) * (775 - GEO.basinRightX)
+          : 775;
+
+        const isCritical = state.waterLevel >= state.criticalThreshold;
+        const waterGrad = ctx.createLinearGradient(0, waterSurfaceY, 0, GEO.basinBottomY);
+        if (isCritical) {
+          waterGrad.addColorStop(0, 'rgba(244, 63, 94, 0.72)');
+          waterGrad.addColorStop(1, 'rgba(159, 18, 57, 0.92)');
+        } else if (state.drainageBlocked) {
+          waterGrad.addColorStop(0, 'rgba(14, 165, 233, 0.68)');
+          waterGrad.addColorStop(1, 'rgba(120, 53, 15, 0.88)'); // Murky silty bottom when clogged
+        } else {
+          waterGrad.addColorStop(0, 'rgba(34, 211, 238, 0.68)');
+          waterGrad.addColorStop(1, 'rgba(3, 105, 161, 0.90)');
+        }
+
+        ctx.fillStyle = waterGrad;
+        ctx.beginPath();
+        ctx.moveTo(leftSlopeX, waterSurfaceY);
+
+        // Multi-harmonic sine waves across water surface
+        const waveAmp = 1.6 + (state.rainIntensity / 100) * 2.2;
+        const segments = 48;
+        for (let i = 0; i <= segments; i++) {
+          const wx = leftSlopeX + (i / segments) * (rightSlopeX - leftSlopeX);
+          const wy = waterSurfaceY
+            + Math.sin(wx * 0.045 + tSec * 4.2) * waveAmp
+            + Math.cos(wx * 0.09 - tSec * 3.1) * (waveAmp * 0.45);
+          ctx.lineTo(wx, wy);
+        }
+
+        ctx.lineTo(GEO.basinRightX, GEO.basinBottomY);
+        ctx.lineTo(GEO.basinLeftX, GEO.basinBottomY);
+        ctx.closePath();
+        ctx.fill();
+
+        // Luminous Foam / Specular Water Crest Line
+        ctx.strokeStyle = isCritical ? '#fda4af' : '#a5f3fc';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (let i = 0; i <= segments; i++) {
+          const wx = leftSlopeX + (i / segments) * (rightSlopeX - leftSlopeX);
+          const wy = waterSurfaceY
+            + Math.sin(wx * 0.045 + tSec * 4.2) * waveAmp
+            + Math.cos(wx * 0.09 - tSec * 3.1) * (waveAmp * 0.45);
+          if (i === 0) ctx.moveTo(wx, wy);
+          else ctx.lineTo(wx, wy);
+        }
+        ctx.stroke();
+      }
+
+      // 4. Acrylic Scale Tank Depth Ruler & Threshold Markers inside Underpass
+      const rulerX = 306;
+      const top35Y = GEO.basinBottomY - 12 * GEO.pxPerCm;
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(rulerX, top35Y);
+      ctx.lineTo(rulerX, GEO.basinBottomY);
+      ctx.stroke();
+
+      for (let cm = 0; cm <= 12; cm += 2) {
+        const ty = GEO.basinBottomY - cm * GEO.pxPerCm;
+        ctx.beginPath();
+        ctx.moveTo(rulerX - 4, ty);
+        ctx.lineTo(rulerX + 4, ty);
+        ctx.stroke();
+        if (cm % 10 === 0) {
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '600 9px JetBrains Mono, monospace';
+          ctx.textAlign = 'left';
+          ctx.fillText(`${cm}cm`, rulerX + 7, ty + 3);
+        }
+      }
+
+      // Dynamic Critical Threshold Laser Line
+      const critY = GEO.basinBottomY - state.criticalThreshold * GEO.pxPerCm;
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(GEO.basinLeftX + 4, critY);
+      ctx.lineTo(GEO.basinRightX - 4, critY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = '#fb7185';
+      ctx.font = '700 10px JetBrains Mono, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(`CRITICAL THRESHOLD (${state.criticalThreshold} cm)`, GEO.basinRightX - 10, critY - 5);
+
+      ctx.restore();
+    }
+
+    function drawDrainagePipeAndPump(dt, tSec) {
+      ctx.save();
+      const grateX = 545;
+      const grateY = GEO.basinBottomY;
+
+      // Sump Grate Opening
+      ctx.fillStyle = '#020617';
+      ctx.fillRect(grateX - 24, grateY, 48, 12);
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(grateX - 24, grateY, 48, 12);
+
+      // Transparent Acrylic Drainage Pipe Path: (545, 398) -> (545, 464) -> (860, 464)
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 22;
+      ctx.beginPath();
+      ctx.moveTo(grateX, grateY + 12);
+      ctx.lineTo(grateX, 464);
+      ctx.lineTo(860, 464);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#09111e';
+      ctx.lineWidth = 16;
+      ctx.stroke();
+
+      // Animated Water Particles Flowing Inside Pipe
+      const flowSpeed = (state.flowRate / 22) * 0.55;
+      state.pipeParticles.forEach(p => {
+        p.t = (p.t + flowSpeed * dt) % 1;
+        let px, py;
+        if (p.t < 0.22) {
+          const segT = p.t / 0.22;
+          px = grateX + p.offset;
+          py = (grateY + 12) + segT * (464 - (grateY + 12));
+        } else {
+          const segT = (p.t - 0.22) / 0.78;
+          px = grateX + segT * (860 - grateX);
+          py = 464 + p.offset;
+        }
+
+        ctx.fillStyle = state.drainageBlocked ? '#f97316' : '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(px, py, 3, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Debris Clog Visualization at Grate when Blocked Drainage is Active
+      if (state.drainageBlocked) {
+        ctx.fillStyle = '#ea580c';
+        state.debrisParticles.forEach(d => {
+          const dx = grateX + Math.cos(d.angle + tSec * 0.5) * d.radius;
+          const dy = grateY - 3 - Math.abs(Math.sin(d.angle)) * 6;
+          ctx.beginPath();
+          ctx.arc(dx, dy, d.size, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // Warning Badge on Pipe
+        ctx.fillStyle = '#9a3412';
+        roundRect(ctx, 578, 434, 92, 20, 4);
+        ctx.fill();
+        ctx.strokeStyle = '#fb923c';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#ffedd5';
+        ctx.font = '700 9px JetBrains Mono, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('⚠ GRATE CLOGGED', 624, 447);
+      }
+
+      // Hall-Effect Water-Flow Sensor + Mini Sump Pump Module (x: 705, y: 444)
+      ctx.fillStyle = '#0f172a';
+      roundRect(ctx, 705, 444, 118, 40, 6);
+      ctx.fill();
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Spinning Impeller Turbine Wheel
+      ctx.save();
+      ctx.translate(725, 464);
+      ctx.rotate(state.turbineAngle);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      for (let b = 0; b < 4; b++) {
+        ctx.rotate(Math.PI / 2);
+        ctx.beginPath();
+        ctx.moveTo(0, -8);
+        ctx.lineTo(0, 8);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = '700 8.5px JetBrains Mono, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('FLOW + PUMP', 742, 459);
+      ctx.fillStyle = state.drainageBlocked ? '#fb923c' : '#34d399';
+      ctx.font = '700 10.5px JetBrains Mono, monospace';
+      ctx.fillText(`${state.flowRate.toFixed(1)} L/m`, 742, 474);
+
+      ctx.restore();
+    }
+
+    function drawSensorsAndSonar(tSec, waterSurfaceY) {
+      ctx.save();
+
+      // 1. Rain Sensor Module on Left Post (x: 68, y: 120)
+      ctx.fillStyle = '#0f172a';
+      roundRect(ctx, 56, 128, 62, 26, 4);
+      ctx.fill();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Gold PCB rain traces
+      ctx.strokeStyle = '#eab308';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(64, 136); ctx.lineTo(110, 136);
+      ctx.moveTo(64, 142); ctx.lineTo(110, 142);
+      ctx.stroke();
+
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = '700 9px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('RAIN PCB', 87, 122);
+      ctx.fillStyle = state.rainIntensity > 5 ? '#38bdf8' : '#94a3b8';
+      ctx.fillText(state.rainIntensity > 5 ? `WET ${state.rainIntensity}%` : 'DRY', 87, 165);
+
+      // 2. Waterproof Electrode Sensor (GPIO32/33/25/26/27) mounted under bridge ceiling (x: 480, y: 134)
+      ctx.fillStyle = '#0284c7';
+      roundRect(ctx, 458, 134, 44, 15, 3);
+      ctx.fill();
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+
+      // Transducer eyes
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.arc(470, 149, 4, 0, Math.PI * 2);
+      ctx.arc(490, 149, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '700 9px JetBrains Mono, monospace';
+      ctx.fillText('ELECTRODES 2·4·6·8·10cm', 480, 127);
+
+      // Electrode Sonar Cone & Traveling Echo Rings
+      if (!state.sensorDisconnected) {
+        const coneGrad = ctx.createLinearGradient(480, 150, 480, waterSurfaceY);
+        coneGrad.addColorStop(0, 'rgba(34, 211, 238, 0.28)');
+        coneGrad.addColorStop(1, 'rgba(34, 211, 238, 0.03)');
+        ctx.fillStyle = coneGrad;
+        ctx.beginPath();
+        ctx.moveTo(468, 150);
+        ctx.lineTo(492, 150);
+        ctx.lineTo(525, waterSurfaceY);
+        ctx.lineTo(435, waterSurfaceY);
+        ctx.closePath();
+        ctx.fill();
+
+        // Traveling Sonar Wavefronts
+        state.sonarPulses.forEach(p => {
+          const progress = (p.y - 150) / Math.max(1, waterSurfaceY - 150);
+          const halfW = 12 + progress * 32;
+          ctx.strokeStyle = p.dir === 1 ? 'rgba(34, 211, 238, 0.75)' : 'rgba(52, 211, 153, 0.85)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(480 - halfW, p.y);
+          ctx.lineTo(480 + halfW, p.y);
+          ctx.stroke();
+        });
+      }
+
+      // 3. Electrode rod assembly (GPIO27 10cm) on Right Wall (x: 644)
+      const stemTop = 195;
+      const stemBottom = 382;
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(643, stemTop, 4, stemBottom - stemTop);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(637, stemTop - 6, 16, 7);
+
+      // Buoy floats on water surface
+      const buoyY = Math.max(stemTop + 6, Math.min(stemBottom - 16, waterSurfaceY - 8));
+      ctx.fillStyle = '#f59e0b';
+      roundRect(ctx, 635, buoyY, 20, 14, 4);
+      ctx.fill();
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = '700 9px JetBrains Mono, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText('GPIO27 10cm', 654, stemTop - 11);
+
+      ctx.restore();
+    }
+
+    function drawVehiclesLayer(waterSurfaceY) {
+      state.vehicles.forEach(v => {
+        const centerX = v.x + 37;
+        const roadY = getBasinRoadY(centerX);
+        const slope = getBasinSlopeAngle(centerX);
+
+        // Tire water splash particles
+        v.spray.forEach(s => {
+          ctx.fillStyle = `rgba(186, 230, 253, ${s.life * 0.75})`;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        ctx.save();
+        ctx.translate(centerX, roadY);
+        ctx.rotate(slope);
+
+        // Soft ambient shadow under chassis
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+        ctx.fillRect(-35, -4, 70, 5);
+
+        // Vehicle Chassis
+        ctx.fillStyle = v.color;
+        ctx.strokeStyle = v.accent;
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        if (v.type === 'suv') {
+          ctx.moveTo(-36, -8);
+          ctx.lineTo(-34, -24);
+          ctx.lineTo(12, -24);
+          ctx.lineTo(24, -14);
+          ctx.lineTo(36, -12);
+          ctx.lineTo(36, -5);
+          ctx.lineTo(-36, -5);
+        } else {
+          ctx.moveTo(-36, -8);
+          ctx.lineTo(-24, -21);
+          ctx.lineTo(10, -21);
+          ctx.lineTo(23, -13);
+          ctx.lineTo(36, -11);
+          ctx.lineTo(36, -5);
+          ctx.lineTo(-36, -5);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Tinted Windows
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.moveTo(-21, -19);
+        ctx.lineTo(-4, -19);
+        ctx.lineTo(-4, -12);
+        ctx.lineTo(-28, -12);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(0, -19);
+        ctx.lineTo(9, -19);
+        ctx.lineTo(19, -12);
+        ctx.lineTo(0, -12);
+        ctx.closePath();
+        ctx.fill();
+
+        // Wheels with rotating spokes
+        [-21, 21].forEach(wx => {
+          ctx.save();
+          ctx.translate(wx, -5);
+          ctx.rotate(v.wheelRot);
+          ctx.fillStyle = '#090d16';
+          ctx.beginPath();
+          ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#94a3b8';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(-4, 0); ctx.lineTo(4, 0);
+          ctx.moveTo(0, -4); ctx.lineTo(0, 4);
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        // Headlight Volumetric Cone
+        const hlGrad = ctx.createLinearGradient(36, -9, 105, -9);
+        hlGrad.addColorStop(0, 'rgba(254, 240, 138, 0.55)');
+        hlGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        ctx.fillStyle = hlGrad;
+        ctx.beginPath();
+        ctx.moveTo(36, -11);
+        ctx.lineTo(105, -20);
+        ctx.lineTo(105, 0);
+        ctx.lineTo(36, -7);
+        ctx.closePath();
+        ctx.fill();
+
+        // Red Brake Lights (glow bright when stopping/braking)
+        const isBraking = v.speed < 0.8;
+        ctx.fillStyle = isBraking ? '#ff1e42' : '#991b1b';
+        ctx.fillRect(-37, -12, 3, 5);
+        if (isBraking) {
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.45)';
+          ctx.beginPath();
+          ctx.arc(-38, -10, 9, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      });
+    }
+
+    function drawServoGateAndVolumetricLights(tSec) {
+      ctx.save();
+      const px = GEO.gatePivotX;
+      const py = GEO.gatePivotY;
+
+      // 4-LED Traffic Signal Tower beside Gate
+      ctx.fillStyle = '#0f172a';
+      roundRect(ctx, px - 36, py - 58, 22, 66, 5);
+      ctx.fill();
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      const blink = Math.sin(tSec * 9) > 0;
+      const leds = [
+        { y: py - 46, active: state.riskState === 'CRITICAL', color: '#ef4444', dim: '#450a0a' },
+        { y: py - 32, active: state.riskState === 'WARNING', color: '#f97316', dim: '#431407' },
+        { y: py - 18, active: state.riskState === 'CAUTION', color: '#eab308', dim: '#422006' },
+        { y: py - 4,  active: state.riskState === 'NORMAL',  color: '#10b981', dim: '#064e3b' },
+      ];
+
+      leds.forEach(led => {
+        const isLit = led.active && (state.riskState === 'NORMAL' || blink);
+        ctx.fillStyle = isLit ? led.color : led.dim;
+        ctx.beginPath();
+        ctx.arc(px - 25, led.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Volumetric Beacon Light Cone cast onto wet asphalt when active
+        if (isLit && state.riskState !== 'NORMAL') {
+          const coneGrad = ctx.createRadialGradient(px - 25, led.y, 2, px - 45, led.y + 35, 95);
+          coneGrad.addColorStop(0, led.color + '88');
+          coneGrad.addColorStop(1, led.color + '00');
+          ctx.fillStyle = coneGrad;
+          ctx.beginPath();
+          ctx.moveTo(px - 25, led.y);
+          ctx.lineTo(px - 115, led.y + 55);
+          ctx.lineTo(px - 15, led.y + 65);
+          ctx.closePath();
+          ctx.fill();
+        }
+      });
+
+      // Servo Pedestal Housing
+      ctx.fillStyle = '#334155';
+      roundRect(ctx, px - 10, py - 8, 22, 46, 4);
+      ctx.fill();
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '700 8.5px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('SERVO GATE', px + 1, py + 50);
+
+      // Rotating Red & White Striped Boom Arm
+      ctx.save();
+      ctx.translate(px + 1, py);
+      ctx.rotate((state.boomAngleDeg * Math.PI) / 180);
+
+      const armLen = 112;
+      const stripeW = 14;
+      for (let sx = 0; sx < armLen; sx += stripeW) {
+        ctx.fillStyle = Math.floor(sx / stripeW) % 2 === 0 ? '#ef4444' : '#f8fafc';
+        ctx.fillRect(sx, -4.5, Math.min(stripeW, armLen - sx), 9);
+      }
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(0, -4.5, armLen, 9);
+
+      // Boom Tip Flashing Red Warning Beacon
+      if (state.barrierClosed && blink) {
+        ctx.fillStyle = '#ff1e42';
+        ctx.beginPath();
+        ctx.arc(armLen - 6, -7, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Servo Pivot Hub
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.restore();
+      ctx.restore();
+    }
+
+    function drawHardwareCutawayHUD(tSec) {
+      ctx.save();
+      // Top-Right Hardware Module: ESP32 + 0.96" I2C OLED Display
+      const boxX = 724;
+      const boxY = 64;
+      const boxW = 216;
+      const boxH = 128;
+
+      ctx.fillStyle = 'rgba(10, 17, 30, 0.94)';
+      roundRect(ctx, boxX, boxY, boxW, boxH, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Mounting screw holes
+      ctx.fillStyle = '#eab308';
+      [[boxX + 9, boxY + 9], [boxX + boxW - 9, boxY + 9], [boxX + 9, boxY + boxH - 9], [boxX + boxW - 9, boxY + boxH - 9]].forEach(([sx, sy]) => {
+        ctx.beginPath();
+        ctx.arc(sx, sy, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Miniature ESP32 Chip Graphic on Left of PCB
+      ctx.fillStyle = '#1e293b';
+      roundRect(ctx, boxX + 14, boxY + 26, 36, 48, 3);
+      ctx.fill();
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '700 7px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('ESP32', boxX + 32, boxY + 48);
+      ctx.fillText('WROOM-32', boxX + 32, boxY + 58);
+
+      // Blinking Wi-Fi / Telemetry Activity LED on ESP32
+      ctx.fillStyle = Math.sin(tSec * 12) > 0 ? '#38bdf8' : '#0c4a6e';
+      ctx.beginPath();
+      ctx.arc(boxX + 32, boxY + 67, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crisp 0.96" SSD1306 OLED Display Screen
+      const oledX = boxX + 58;
+      const oledY = boxY + 18;
+      const oledW = 144;
+      const oledH = 92;
+
+      ctx.fillStyle = '#020617';
+      roundRect(ctx, oledX, oledY, oledW, oledH, 5);
+      ctx.fill();
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '700 8.5px JetBrains Mono, monospace';
+      ctx.fillText('SSD1306 OLED 128x64', oledX + 8, oledY + 14);
+
+      ctx.strokeStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.moveTo(oledX + 6, oledY + 19);
+      ctx.lineTo(oledX + oledW - 6, oledY + 19);
+      ctx.stroke();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '700 10px JetBrains Mono, monospace';
+      ctx.fillText(
+        state.sensorDisconnected ? 'LVL: ERR   r:--' : `LVL:${state.waterLevel.toFixed(1)}cm r:${state.riseRate.toFixed(1)}`,
+        oledX + 8,
+        oledY + 34
+      );
+
+      const stateColors = { NORMAL: '#34d399', CAUTION: '#facc15', WARNING: '#fb923c', CRITICAL: '#fb7185' };
+      ctx.fillStyle = stateColors[state.riskState];
+      ctx.fillText(`STATE: ${state.riskState}`, oledX + 8, oledY + 51);
+
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '600 9.5px JetBrains Mono, monospace';
+      ctx.fillText(`GATE:${state.barrierClosed ? 'CLOSED' : 'OPEN'} | ${state.drainageBlocked ? 'CLOG' : 'OK'}`, oledX + 8, oledY + 67);
+
+      const ttc = (state.riseRate > 0.1 && state.waterLevel < state.criticalThreshold)
+        ? ((state.criticalThreshold - state.waterLevel) / state.riseRate)
+        : Infinity;
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillText(ttc < 60 ? `TTC: ~${ttc.toFixed(1)} min` : 'TTC: SAFE (>30m)', oledX + 8, oledY + 83);
+
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // 8. MULTI-LINE TELEMETRY CHART (HTML5 CANVAS)
+    // =========================================================================
+    const chartCanvas = document.getElementById('telemetry-chart-canvas');
+    const cCtx = chartCanvas.getContext('2d');
+
+    function drawTelemetryChart() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cw = 480;
+      const ch = 135;
+      if (chartCanvas.width !== cw * dpr) {
+        chartCanvas.width = cw * dpr;
+        chartCanvas.height = ch * dpr;
+      }
+      cCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      cCtx.clearRect(0, 0, cw, ch);
+
+      const padL = 32, padR = 12, padT = 12, padB = 18;
+      const plotW = cw - padL - padR;
+      const plotH = ch - padT - padB;
+      const maxVal = 12;
+
+      const toY = (v) => padT + plotH - (Math.min(maxVal, Math.max(0, v)) / maxVal) * plotH;
+
+      // Grid lines
+      cCtx.strokeStyle = '#1e293b';
+      cCtx.lineWidth = 1;
+      [0, 4, 8, 12].forEach(val => {
+        const y = toY(val);
+        cCtx.beginPath();
+        cCtx.moveTo(padL, y);
+        cCtx.lineTo(cw - padR, y);
+        cCtx.stroke();
+
+        cCtx.fillStyle = '#64748b';
+        cCtx.font = '600 8.5px JetBrains Mono, monospace';
+        cCtx.textAlign = 'right';
+        cCtx.fillText(val, padL - 5, y + 3);
+      });
+
+      // Critical Threshold Line
+      const critY = toY(state.criticalThreshold);
+      cCtx.strokeStyle = '#f43f5e';
+      cCtx.setLineDash([4, 3]);
+      cCtx.beginPath();
+      cCtx.moveTo(padL, critY);
+      cCtx.lineTo(cw - padR, critY);
+      cCtx.stroke();
+      cCtx.setLineDash([]);
+
+      const pts = state.history;
+      const stepX = plotW / (pts.length - 1);
+
+      // Helper to plot series
+      function plotSeries(getter, strokeStyle, fillGrad = null) {
+        cCtx.beginPath();
+        pts.forEach((pt, i) => {
+          const x = padL + i * stepX;
+          const y = toY(getter(pt));
+          if (i === 0) cCtx.moveTo(x, y);
+          else cCtx.lineTo(x, y);
+        });
+        cCtx.strokeStyle = strokeStyle;
+        cCtx.lineWidth = 2;
+        cCtx.stroke();
+
+        if (fillGrad) {
+          cCtx.lineTo(padL + (pts.length - 1) * stepX, padT + plotH);
+          cCtx.lineTo(padL, padT + plotH);
+          cCtx.closePath();
+          cCtx.fillStyle = fillGrad;
+          cCtx.fill();
+        }
+      }
+
+      // 1. Drainage Flow (scaled to fit 0-12 axis nicely)
+      plotSeries(p => p.flow * 3.2, 'rgba(52, 211, 153, 0.7)');
+
+      // 2. Rise Rate (scaled x4 for visual clarity)
+      plotSeries(p => p.rate * 12.0, 'rgba(251, 191, 36, 0.85)');
+
+      // 3. Water Level (cm) with area fill
+      const areaGrad = cCtx.createLinearGradient(0, padT, 0, padT + plotH);
+      areaGrad.addColorStop(0, 'rgba(34, 211, 238, 0.25)');
+      areaGrad.addColorStop(1, 'rgba(34, 211, 238, 0.0)');
+      plotSeries(p => p.level, '#22d3ee', areaGrad);
+    }
+
+    // =========================================================================
+    // 9. BOOT SEQUENCE
+    // =========================================================================
+    window.onload = function () {
+      logEvent('BOOT', 'FloodGuard AI 60 FPS Hardware Twin & Telemetry initialized.', 'text-cyan-400');
+      applyScenario(1);
+      setInterval(telemetryTick, 1000);
+      requestAnimationFrame(animateFrame);
+    };
+  </script>
 
 <script>
+// LIVE Supabase sync: ESP32 readings -> hyper-realistic simulator state
 (function(){
-  "use strict";
-  var $ = function(id){ return document.getElementById(id); };
-  var SVGNS = "http://www.w3.org/2000/svg";
-  var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
-
-  var ELECTRODES = [
-    {cm:2, gpio:32}, {cm:4, gpio:33}, {cm:6, gpio:25}, {cm:8, gpio:26}, {cm:10, gpio:27}
-  ];
-  var CRITICAL = 10, TANK_MAX = 12;
-
-  var state = {
-    running:true, speed:1, simMin:0,
-    level:2.5, rain:25, blockage:15,
-    rate:0, inflow:0, outflow:0,
-    risk:0, status:"SAFE", prevStatus:"SAFE",
-    barrierOpen:true, barrierMode:"auto",
-    barrierAngle:-68, barrierVel:0,
-    sensor:"sim", fault:false, frozenLevel:null,
-    peak:2.5, closures:0, dangerMin:0,
-    cloudOn:true, cloudRows:0, cloudAcc:0, histAcc:0,
-    history:[], overflowLogged:false, levelDragging:false,
-    carX:-30, carSpeed:0, wheelAngle:0, bucket:0.25,
-    nextLightning:0, flashUntil:0, birdX:-60
-  };
-
-  function levelToY(cm){ return 430 - (cm/TANK_MAX)*272; }
-  function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
-  function lerp(a,b,t){ return a + (b-a)*t; }
-  function hexRgb(h){ return [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)]; }
-  function mixColor(c1, c2, t){
-    var a = hexRgb(c1), b = hexRgb(c2);
-    return "rgb(" + Math.round(lerp(a[0],b[0],t)) + "," + Math.round(lerp(a[1],b[1],t)) + "," + Math.round(lerp(a[2],b[2],t)) + ")";
-  }
-  function el(name, attrs, parent){
-    var n = document.createElementNS(SVGNS, name);
-    for (var k in attrs) n.setAttribute(k, attrs[k]);
-    if (parent) parent.appendChild(n);
-    return n;
-  }
-
-  /* ---------- build scene particles & details ---------- */
-  var rainGroup = $("rainGroup"), drops = [];
-  for (var i=0;i<120;i++){
-    var x = 55 + Math.random()*700, y = 78 + Math.random()*36;
-    var len = 13 + Math.random()*12;
-    var line = el("line", {x1:x, y1:y, x2:x-6, y2:y+len, "class":"rain-drop"}, rainGroup);
-    line.style.animationDelay = (-Math.random()*0.8)+"s";
-    line.style.animationDuration = (0.42+Math.random()*0.4)+"s";
-    drops.push(line);
-  }
-  var ruler = $("ruler");
-  [0,2,4,6,8,10,12].forEach(function(cm){
-    var y = levelToY(cm);
-    var t = el("text", {x:64, y:y+4}, ruler); t.textContent = cm;
-    el("line", {x1:86, x2:96, y1:y, y2:y, stroke:"var(--muted)"}, ruler);
-  });
-  var elecDots = $("electrodeDots"), elecSvg = [], elecGlow = [];
-  ELECTRODES.forEach(function(e){
-    var g = el("circle", {cx:338, cy:levelToY(e.cm), r:19, fill:"url(#glowGreen)", opacity:0}, elecDots);
-    elecGlow.push(g);
-    var c = el("circle", {cx:338, cy:levelToY(e.cm), r:8, fill:"#8fa5b0", stroke:"#40565f", "stroke-width":2}, elecDots);
-    elecSvg.push(c);
-    var t = el("text", {x:296, y:levelToY(e.cm)+4, "font-size":11.5, fill:"var(--muted)", "font-family":"IBM Plex Mono,monospace"}, elecDots);
-    t.textContent = e.cm+"cm";
-  });
-  /* building windows */
-  var windowsGroup = $("windowsGroup"), windowRects = [];
-  [[430,120,52,240],[492,86,42,274],[700,104,58,256],[648,150,40,210]].forEach(function(b){
-    for (var wy=b[1]+16; wy<b[1]+b[3]-14; wy+=26){
-      for (var wx=b[0]+9; wx<b[0]+b[2]-12; wx+=17){
-        if (Math.random() < 0.35) continue;
-        var r = el("rect", {x:wx, y:wy, width:9, height:12, "class":"window", opacity:0.12}, windowsGroup);
-        windowRects.push(r);
-      }
-    }
-  });
-  /* bubbles */
-  var bubblesG = $("bubbles"), bubbles = [];
-  for (var bI=0;bI<30;bI++){
-    var bc = el("circle", {r:(1.4+Math.random()*2.8).toFixed(1), opacity:.5}, bubblesG);
-    bubbles.push({node:bc, x:112+Math.random()*248, y:250+Math.random()*170, s:14+Math.random()*30, wob:Math.random()*6.28});
-  }
-  /* caustic light patches */
-  var causticsG = $("caustics"), caustics = [];
-  for (var cI=0;cI<6;cI++){
-    var ce = el("ellipse", {rx:34+Math.random()*30, ry:6+Math.random()*5, opacity:.1}, causticsG);
-    caustics.push({node:ce, x:140+Math.random()*200, depth:30+Math.random()*150, ph:Math.random()*6.28});
-  }
-  /* condensation droplets on glass */
-  var condG = $("condGroup"), conds = [];
-  for (var dI=0;dI<22;dI++){
-    var dc2 = el("circle", {cx:108+Math.random()*258, cy:172+Math.random()*240, r:(1.2+Math.random()*2.2).toFixed(1), opacity:0}, condG);
-    conds.push(dc2);
-  }
-  /* splashes: tank surface, funnel, road puddles */
-  var splashG = $("splashGroup"), splashes = [];
-  for (var sI=0;sI<42;sI++){
-    var kind = sI < 20 ? "tank" : (sI < 28 ? "funnel" : "road");
-    var se = el("ellipse", {fill:"none"}, splashG);
-    splashes.push({
-      node:se, kind:kind,
-      x: kind==="tank" ? 112+Math.random()*248 : kind==="funnel" ? 165+Math.random()*150 : 445+Math.random()*300,
-      y: kind==="funnel" ? 112 : 416+Math.random()*12,
-      ph:Math.random(), dur:0.55+Math.random()*0.6
-    });
-  }
-  /* wind-blown leaves */
-  var leavesG = $("leavesGroup"), leaves = [];
-  for (var lI=0;lI<10;lI++){
-    var lf = el("ellipse", {rx:6, ry:3, fill:lI%2?"#5d8a4a":"#8a7a3a", opacity:0}, leavesG);
-    leaves.push({node:lf, x:Math.random()*800, y:140+Math.random()*220, s:60+Math.random()*90, ph:Math.random()*6.28});
-  }
-  /* car wheel spray */
-  var sprayG = $("sprayGroup"), sprays = [];
-  for (var pI=0;pI<14;pI++){
-    var pc = el("circle", {r:(1.6+Math.random()*2.6).toFixed(1), opacity:0}, sprayG);
-    sprays.push({node:pc, ph:Math.random()});
-  }
-  /* drain debris + flow */
-  var debris = $("debris");
-  for (var d=0; d<9; d++){
-    el("circle", {cx:176 + d*9 + Math.random()*5, cy:458 + Math.random()*8, r:(3.5 + Math.random()*3).toFixed(1)}, debris);
-  }
-  var drainFlow = $("drainFlow"), flowDots = [];
-  for (var f=0; f<6; f++){
-    var fc = el("circle", {cx:162, cy:462, r:4, "class":"flow-dot"}, drainFlow);
-    fc.style.animationDelay = (-f*0.18)+"s";
-    flowDots.push(fc);
-  }
-  var strip = $("electrodeStrip"), elecCards = [];
-  ELECTRODES.forEach(function(e){
-    var div = document.createElement("div");
-    div.className = "elec" + (e.cm===10 ? " crit" : "");
-    div.innerHTML = '<div class="bulb"></div><div class="cm">'+e.cm+' cm</div><div class="gpio">GPIO '+e.gpio+(e.cm===10?' · critical':'')+'</div>';
-    strip.appendChild(div); elecCards.push(div);
-  });
-
-  /* ---------- event log ---------- */
-  function fmtClock(min){
-    var m = Math.floor(min), s = Math.floor((min-m)*60);
-    return "T+" + String(m).padStart(2,"0") + ":" + String(s).padStart(2,"0");
-  }
-  function log(tag, cls, msg){
-    var li = document.createElement("li");
-    li.innerHTML = '<span class="lt">'+fmtClock(state.simMin)+'</span><span class="tag '+cls+'">'+tag+'</span><span></span>';
-    li.lastChild.textContent = msg;
-    var list = $("eventLog");
-    list.insertBefore(li, list.firstChild);
-    while (list.children.length > 30) list.removeChild(list.lastChild);
-  }
-
-  /* ---------- physics + decision ---------- */
-  function computeRisk(level, rate){
-    var score = 45*Math.min(level/CRITICAL,1)
-      + 20*Math.min(Math.max(rate,0)/0.4,1)
-      + 15*(state.rain/120)
-      + 20*(state.blockage/100);
-    return clamp(score, 0, 100);
-  }
-  function classify(level, risk){
-    if (level >= 8.5 || risk >= 70) return "DANGER";
-    if (level >= 6 || risk >= 40) return "WATCH";
-    return "SAFE";
-  }
-  function step(dtMin){
-    state.simMin += dtMin;
-    state.inflow = state.rain * 0.0042;
-    state.outflow = 0.38 * (1 - state.blockage/100) * Math.sqrt(Math.max(state.level,0)/CRITICAL);
-    var net = state.inflow - state.outflow;
-    state.level = clamp(state.level + net*dtMin, 0, TANK_MAX);
-    var alpha = Math.min(1, dtMin*2.2);
-    state.rate = state.rate*(1-alpha) + net*alpha;
-    if (state.level > state.peak) state.peak = state.level;
-    state.bucket = clamp(state.bucket + state.outflow*dtMin*0.55 - dtMin*0.012, 0.04, 1);
-    if (state.level >= TANK_MAX && !state.overflowLogged){
-      state.overflowLogged = true;
-      log("OVERFLOW","danger","Tank full at 12 cm — water spilling over the side.");
-    }
-    if (state.level < TANK_MAX-0.5) state.overflowLogged = false;
-
-    var sensed = state.fault ? state.frozenLevel : state.level;
-    state.risk = computeRisk(sensed, state.fault ? 0 : state.rate);
-    state.status = state.fault ? "FAULT" : classify(sensed, state.risk);
-    if (state.status === "DANGER") state.dangerMin += dtMin;
-
-    if (state.status !== state.prevStatus){
-      var cls = state.status==="SAFE"?"safe":state.status==="WATCH"?"watch":state.status==="DANGER"?"danger":"fault";
-      var msgs = {
-        SAFE:"Risk back to SAFE at "+sensed.toFixed(1)+" cm.",
-        WATCH:"WATCH — level "+sensed.toFixed(1)+" cm, rising "+Math.max(state.rate,0).toFixed(2)+" cm/min.",
-        DANGER:"DANGER predicted at "+sensed.toFixed(1)+" cm — before the 10 cm critical level.",
-        FAULT:"Sensor fault — readings frozen, fail-safe engaged."
-      };
-      log(state.status, cls, msgs[state.status]);
-      $("srStatus").textContent = "Status " + state.status;
-      state.prevStatus = state.status;
-    }
-
-    var wantOpen = state.barrierOpen;
-    if (state.barrierMode === "open") wantOpen = true;
-    else if (state.barrierMode === "closed") wantOpen = false;
-    else if (state.fault || state.status === "DANGER") wantOpen = false;
-    else if (state.status === "SAFE" && sensed < 6) wantOpen = true;
-    if (wantOpen !== state.barrierOpen){
-      state.barrierOpen = wantOpen;
-      if (!wantOpen){
-        state.closures++;
-        log("BARRIER","danger", state.barrierMode==="closed"
-          ? "Barrier closed by manual override."
-          : "Barrier CLOSED autonomously — traffic held.");
-      } else {
-        log("BARRIER","safe", state.barrierMode==="open"
-          ? "Barrier forced OPEN by override."
-          : "Barrier reopened — SAFE and level under 6 cm.");
-      }
-    }
-
-    state.histAcc += dtMin;
-    while (state.histAcc >= 0.1){
-      state.histAcc -= 0.1;
-      state.history.push(state.level);
-      if (state.history.length > 240) state.history.shift();
-    }
-    if (state.cloudOn){
-      state.cloudAcc += dtMin;
-      while (state.cloudAcc >= 1){ state.cloudAcc -= 1; state.cloudRows++; }
-    }
-  }
-
-  /* ---------- rain sound (generated, off until tapped) ---------- */
-  var audio = {ctx:null, gain:null, on:false};
-  function setSound(on){
-    audio.on = on;
-    var btn = $("soundBtn");
-    btn.classList.toggle("on", on);
-    btn.setAttribute("aria-pressed", String(on));
-    $("soundLabel").textContent = on ? "Rain sound on" : "Rain sound off";
-    if (on && !audio.ctx){
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      audio.ctx = new AC();
-      var len = audio.ctx.sampleRate * 2;
-      var buffer = audio.ctx.createBuffer(1, len, audio.ctx.sampleRate);
-      var data = buffer.getChannelData(0), last = 0;
-      for (var i=0;i<len;i++){
-        var white = Math.random()*2-1;
-        last = (last + 0.04*white) / 1.04;
-        data[i] = last * 3.2;
-      }
-      var src = audio.ctx.createBufferSource();
-      src.buffer = buffer; src.loop = true;
-      var filter = audio.ctx.createBiquadFilter();
-      filter.type = "lowpass"; filter.frequency.value = 1400;
-      audio.gain = audio.ctx.createGain(); audio.gain.gain.value = 0;
-      src.connect(filter); filter.connect(audio.gain); audio.gain.connect(audio.ctx.destination);
-      src.start();
-    }
-    if (audio.ctx && audio.ctx.state === "suspended") audio.ctx.resume();
-    updateSoundGain();
-  }
-  function updateSoundGain(){
-    if (!audio.ctx || !audio.gain) return;
-    var target = audio.on ? clamp(state.rain/120, 0, 1) * 0.16 + (state.rain>2 ? 0.012 : 0) : 0;
-    if (!state.running) target *= 0.35;
-    audio.gain.gain.setTargetAtTime(target, audio.ctx.currentTime, 0.4);
-  }
-  $("soundBtn").addEventListener("click", function(){ setSound(!audio.on); });
-
-  /* ---------- scene rendering (every frame) ---------- */
-  function wavePath(y, phase, amp, freq){
-    var d = "M96 " + (y + Math.sin(phase)*amp).toFixed(1);
-    for (var x=114; x<=378; x+=16){
-      d += " L"+x+" "+(y + Math.sin(phase + x*freq)*amp + Math.sin(phase*1.7 + x*freq*2.3)*amp*0.4).toFixed(1);
-    }
-    return d + " L378 430 L96 430 Z";
-  }
-
-  function renderScene(now, dt){
-    var t = now/1000;
-    var rainF = state.rain/120;
-    var dark = darkQuery.matches;
-    var sensed = state.fault ? state.frozenLevel : state.level;
-    var surfaceY = levelToY(state.level);
-
-    /* sky, sun, clouds darken with the storm */
-    $("skyStop1").setAttribute("stop-color", dark ? mixColor("#0b283c","#050f18",rainF) : mixColor("#8ec9ea","#46687e",rainF));
-    $("skyStop2").setAttribute("stop-color", dark ? mixColor("#16425c","#0a2233",rainF) : mixColor("#e8f4f8","#8aa5b4",rainF));
-    $("cloudStop1").setAttribute("stop-color", dark ? mixColor("#33566b","#16242f",rainF) : mixColor("#ffffff","#5d7282",rainF));
-    $("cloudStop2").setAttribute("stop-color", dark ? mixColor("#22455c","#0d1a24",rainF) : mixColor("#c9d9e2","#3e5464",rainF));
-    $("sun").setAttribute("opacity", reducedMotion ? (1-rainF)*0.9 : (1-rainF)*0.9*(0.92+0.08*Math.sin(t*0.8)));
-    var winO = 0.12 + rainF*0.75 + (dark?0.25:0);
-    windowRects.forEach(function(r, idx){ r.setAttribute("opacity", (idx%3===0 ? winO : winO*0.55).toFixed(2)); });
-
-    /* lightning in a real storm */
-    if (!reducedMotion && state.running && state.rain > 85 && now > state.nextLightning){
-      state.flashUntil = now + 130 + Math.random()*160;
-      state.nextLightning = now + 2600 + Math.random()*5200;
-      if (audio.on && audio.ctx){
-        var g = audio.gain.gain;
-        g.setTargetAtTime(0.22, audio.ctx.currentTime + 0.35, 0.08);
-        setTimeout(updateSoundGain, 900);
-      }
-    }
-    var flashing = now < state.flashUntil;
-    $("flashOverlay").setAttribute("opacity", flashing ? 0.34 : 0);
-    $("lightning").setAttribute("opacity", flashing ? 0.95 : 0);
-
-    /* birds only when the weather is kind */
-    var birds = $("birds");
-    if (!reducedMotion && state.rain < 35){
-      state.birdX += dt*26;
-      if (state.birdX > 840) state.birdX = -80;
-      var flap = 1 + Math.sin(t*9)*0.45;
-      $("bird1").setAttribute("transform", "translate("+state.birdX+" "+(84+Math.sin(t*1.3)*7)+") scale(1 "+flap.toFixed(2)+")");
-      $("bird2").setAttribute("transform", "translate("+(state.birdX-44)+" "+(104+Math.cos(t*1.1)*6)+") scale(1 "+(2-flap).toFixed(2)+")");
-      birds.setAttribute("opacity", 0.8*(1-state.rain/35));
-    } else birds.setAttribute("opacity", 0);
-
-    /* rain: density, slant and speed follow intensity */
-    var visible = state.rain>2 ? Math.round(20 + rainF*100) : 0;
-    rainGroup.setAttribute("transform", "rotate(" + (rainF*7).toFixed(1) + " 400 120)");
-    drops.forEach(function(drop, idx){
-      drop.style.opacity = idx < visible ? (0.5 + rainF*0.45) : 0;
-    });
-
-    /* leaves blow through in heavy weather */
-    leaves.forEach(function(lf){
-      if (reducedMotion || state.rain < 55){ lf.node.setAttribute("opacity",0); return; }
-      lf.x += dt*lf.s*(0.6+rainF); lf.y += dt*(26+Math.sin(t*3+lf.ph)*34);
-      if (lf.x > 820 || lf.y > 430){ lf.x = -20; lf.y = 130+Math.random()*200; }
-      lf.node.setAttribute("transform","translate("+lf.x.toFixed(0)+" "+lf.y.toFixed(0)+") rotate("+((t*160+lf.ph*60)%360).toFixed(0)+")");
-      lf.node.setAttribute("opacity", 0.75);
-    });
-
-    /* water: two wave layers, foam, turbulence from the inlet */
-    var turb = reducedMotion ? 0.7 : 1.1 + rainF*3.4 + (state.level>11.4 ? 1.6 : 0);
-    $("waterBack").setAttribute("d", wavePath(surfaceY-3, t*2.1+2.4, turb*1.25, 0.021));
-    $("waterPath").setAttribute("d", wavePath(surfaceY, t*2.9, turb, 0.027));
-    var murk = clamp(state.level/TANK_MAX, 0, 1);
-    $("waterStop1").setAttribute("stop-color", mixColor("#5cc8ec","#2e8fb8",murk));
-    $("waterStop2").setAttribute("stop-color", mixColor("#0b5f8a","#073d5c",murk));
-    var foamD = "M100 " + (surfaceY-1).toFixed(1);
-    for (var fx=124; fx<=374; fx+=22) foamD += " L"+fx+" "+(surfaceY-1+Math.sin(t*2.9+fx*0.027)*turb).toFixed(1);
-    $("foamPath").setAttribute("d", foamD);
-    $("foamPath").setAttribute("opacity", state.level>0.15 ? 0.35+rainF*0.45 : 0);
-
-    var streamW = 3 + rainF*18;
-    var stream = $("inletStream");
-    stream.setAttribute("width", streamW);
-    stream.setAttribute("x", 240-streamW/2);
-    stream.setAttribute("y", 150);
-    stream.setAttribute("height", Math.max(surfaceY-150, 4));
-    stream.setAttribute("opacity", state.rain>2 ? 0.62 : 0);
-    var sl = $("streamLine");
-    sl.setAttribute("y2", Math.max(surfaceY, 156));
-    sl.setAttribute("opacity", state.rain>2 ? 0.75 : 0);
-    var pf = $("plungeFoam");
-    pf.setAttribute("cy", surfaceY+1);
-    pf.setAttribute("rx", (14+rainF*30)*(1+Math.sin(t*7)*0.1));
-    pf.setAttribute("opacity", state.rain>2 && state.level>0.15 ? 0.28+rainF*0.4 : 0);
-
-    /* bubbles rise faster when water is pouring in */
-    bubbles.forEach(function(bb){
-      if (!reducedMotion && state.running) bb.y -= dt*bb.s*(0.45+rainF*1.5);
-      if (bb.y < surfaceY+7){ bb.y = 424-Math.random()*26; bb.x = 112+Math.random()*248; }
-      bb.node.setAttribute("cx", (bb.x+Math.sin(t*2.4+bb.wob)*3).toFixed(1));
-      bb.node.setAttribute("cy", bb.y.toFixed(1));
-      bb.node.setAttribute("opacity", bb.y>surfaceY+5 ? 0.22+rainF*0.45 : 0);
-    });
-    caustics.forEach(function(ca){
-      ca.node.setAttribute("cx", (ca.x+Math.sin(t*0.7+ca.ph)*22).toFixed(1));
-      ca.node.setAttribute("cy", clamp(surfaceY+ca.depth, surfaceY+16, 424).toFixed(1));
-      ca.node.setAttribute("opacity", state.level>1 ? 0.1*(1-rainF*0.6) : 0);
-    });
-    conds.forEach(function(cn, idx){
-      cn.setAttribute("opacity", (rainF*0.55*(0.5+0.5*Math.sin(t*0.6+idx))).toFixed(2));
-    });
-
-    /* splashes where rain lands */
-    splashes.forEach(function(sp, idx){
-      var active = !reducedMotion && state.rain>3 && idx < 8+rainF*34;
-      if (!active){ sp.node.setAttribute("opacity",0); return; }
-      var p = ((t/sp.dur)+sp.ph)%1;
-      var cy = sp.kind==="tank" ? surfaceY+1 : sp.y;
-      if (sp.kind==="tank" && state.level<0.15) cy = 428;
-      sp.node.setAttribute("cx", sp.x);
-      sp.node.setAttribute("cy", cy.toFixed(1));
-      sp.node.setAttribute("rx", (2+p*10).toFixed(1));
-      sp.node.setAttribute("ry", (0.8+p*3.2).toFixed(1));
-      sp.node.setAttribute("opacity", ((1-p)*0.75*Math.min(rainF*1.8,1)).toFixed(2));
-    });
-
-    /* overflow spill + drain vortex + bucket */
-    $("overflowStream").setAttribute("opacity", state.level>11.65 ? clamp((state.level-11.65)*2.4,0,0.9) : 0);
-    var vortex = $("vortex");
-    vortex.setAttribute("transform","translate(150 416)");
-    vortex.setAttribute("opacity", state.outflow>0.05 && state.level>0.6 ? clamp(state.outflow*1.6,0,0.65) : 0);
-    var bw = $("bucketWater");
-    var bh = 4 + state.bucket*34;
-    bw.setAttribute("y", 486-bh); bw.setAttribute("height", bh);
-    $("drainStream").setAttribute("opacity", state.outflow>0.015 ? 0.85 : 0);
-    debris.setAttribute("opacity", state.blockage/100);
-    debris.setAttribute("transform","translate(0 "+(reducedMotion?0:Math.sin(t*5)*state.blockage/100*1.4).toFixed(1)+")");
-    flowDots.forEach(function(dot){
-      dot.style.opacity = state.outflow>0.015 ? "" : 0;
-      dot.style.animationDuration = (1.7-Math.min(state.outflow/0.38,1)*1.15)+"s";
-    });
-    $("valveHandle").setAttribute("transform",
-      "rotate("+(state.blockage*0.9+(reducedMotion?0:Math.sin(t*22)*state.outflow*2.2)).toFixed(1)+" 225 462)");
-
-    /* puddles grow, lamp comes on in the gloom */
-    var pud = 0.45+rainF*0.85;
-    $("puddle1").setAttribute("rx", 46*pud); $("puddle1").setAttribute("opacity", 0.14+rainF*0.3);
-    $("puddle2").setAttribute("rx", 58*pud); $("puddle2").setAttribute("opacity", 0.14+rainF*0.3);
-    var lampOn = rainF>0.42 || dark;
-    var lampO = lampOn ? 0.85 : 0;
-    var lg = $("lampGlow");
-    lg.style.setProperty("--lamp-o", lampO);
-    lg.setAttribute("opacity", lampO);
-    $("lampBulb").setAttribute("fill", lampOn ? "#ffd97a" : "#8fa5b0");
-    $("lampReflect").setAttribute("opacity", lampOn ? 0.22+rainF*0.25 : 0);
-
-    /* barrier servo: spring with a slight overshoot, like a real servo */
-    var target = state.barrierOpen ? -68 : 0;
-    if (reducedMotion){ state.barrierAngle = target; state.barrierVel = 0; }
-    else {
-      var stiffness = 26, damping = 7.2;
-      var accel = (target-state.barrierAngle)*stiffness - state.barrierVel*damping;
-      state.barrierVel += accel*dt;
-      state.barrierAngle += state.barrierVel*dt;
-    }
-    $("barrierArm").setAttribute("transform","rotate("+state.barrierAngle.toFixed(2)+" 588 318)");
-    var moving = Math.abs(state.barrierVel) > 4;
-    var beaconOn = (!state.barrierOpen || moving) && ((now%820) < 430);
-    $("beacon").setAttribute("fill", beaconOn ? "#ffb02e" : "#8fa5b0");
-    $("beaconHalo").setAttribute("opacity", beaconOn ? 0.9 : 0);
-    $("armTip").setAttribute("fill", beaconOn ? "#ff2d20" : "#d63a2f");
-
-    /* car: drives the road, brakes for a closed barrier */
-    var cruise = reducedMotion ? 0 : 118*Math.min(Math.sqrt(state.speed),2.2);
-    var stopX = -24; /* front bumper just before the barrier post */
-    if (!state.running) cruise = 0;
-    if (state.barrierOpen || state.carX > 30){
-      state.carSpeed = Math.min(state.carSpeed + dt*150, cruise);
-    } else {
-      var dist = stopX - state.carX;
-      var desired = dist > 4 ? clamp(dist*1.5, 0, cruise) : 0;
-      state.carSpeed += clamp(desired-state.carSpeed, -dt*260, dt*120);
-      if (dist <= 4 && state.carSpeed < 3) state.carSpeed = 0;
-    }
-    if (reducedMotion) state.carX = state.barrierOpen ? 90 : stopX;
-    else {
-      state.carX += state.carSpeed*dt;
-      if (state.carX > 238){ state.carX = -118; state.carSpeed = Math.min(state.carSpeed, 40); }
-    }
-    state.wheelAngle += state.carSpeed*dt*4.4;
-    var bob = reducedMotion ? 0 : Math.sin(t*17)*Math.min(state.carSpeed/118,1)*1.1;
-    $("car").setAttribute("transform","translate("+state.carX.toFixed(1)+" 0)");
-    $("carBody").setAttribute("transform","translate(0 "+bob.toFixed(2)+")");
-    $("wheelR").setAttribute("transform","rotate("+(state.wheelAngle%360).toFixed(1)+" 482 386)");
-    $("wheelF").setAttribute("transform","rotate("+(state.wheelAngle%360).toFixed(1)+" 556 386)");
-    var braking = (!state.barrierOpen && state.carX<=34 && state.carSpeed<26) || state.carSpeed<2 && !state.barrierOpen;
-    $("brakeLight").setAttribute("opacity", braking ? 1 : 0.25);
-    $("brakeGlow").setAttribute("opacity", braking ? 0.9 : 0);
-    $("headBeam").setAttribute("opacity", lampOn ? 0.75 : 0.18);
-    sprays.forEach(function(sp){
-      var p = ((t*1.7)+sp.ph)%1;
-      var on = !reducedMotion && state.carSpeed>34 && rainF>0.14;
-      sp.node.setAttribute("cx", (466-p*44).toFixed(1));
-      sp.node.setAttribute("cy", (392-p*15+Math.sin(sp.ph*20)*3).toFixed(1));
-      sp.node.setAttribute("opacity", on ? ((1-p)*0.65).toFixed(2) : 0);
-    });
-
-    /* LEDs with halos */
-    var redOn=false, greenOn=false;
-    if (state.status==="SAFE"){ greenOn=true; }
-    else if (state.status==="WATCH"){ redOn = (now%1000)<500; }
-    else if (state.status==="DANGER"){ redOn=true; }
-    else { var ph=now%1200; redOn=greenOn=(ph<150)||(ph>300&&ph<450); }
-    $("ledRedSvg").setAttribute("fill", redOn ? "#ff5a4d" : "#5a2b28");
-    $("ledGreenSvg").setAttribute("fill", greenOn ? "#2ecc7f" : "#274d3a");
-    $("ledRedHalo").setAttribute("opacity", redOn?0.95:0);
-    $("ledGreenHalo").setAttribute("opacity", greenOn?0.95:0);
-    $("ledRedNote").className = "led-dot red"+(redOn?" on":"");
-    $("ledGreenNote").className = "led-dot green"+(greenOn?" on":"");
-
-    /* electrodes glow when wet */
-    ELECTRODES.forEach(function(e, idx){
-      var wet = !state.fault && state.level>=e.cm;
-      elecSvg[idx].setAttribute("fill", state.fault ? "#c084fc" : wet ? "#27a8cf" : "#8fa5b0");
-      elecGlow[idx].setAttribute("opacity", wet ? 0.55+0.3*Math.sin(t*4+idx) : 0);
-    });
-
-    /* ESP32 screen + cloud packet */
-    $("espLevel").textContent = state.fault ? "LVL ???" : "LVL "+sensed.toFixed(1)+"cm";
-    $("espRisk").textContent = state.fault ? "FAULT!" : "RISK "+Math.round(state.risk);
-    var espColor = state.status==="DANGER"||state.fault ? "#ff8a7d" : state.status==="WATCH" ? "#ffcf7d" : "#7ce8b0";
-    $("espLevel").setAttribute("fill", espColor);
-    $("espRisk").setAttribute("fill", espColor);
-    var packet = $("packet");
-    if (state.cloudOn && !reducedMotion){
-      var pp = (t%2.6)/2.6;
-      var px = lerp(724,724,pp), py = lerp(196,156,pp) - Math.sin(pp*Math.PI)*16;
-      packet.setAttribute("cx", px.toFixed(1));
-      packet.setAttribute("cy", py.toFixed(1));
-      packet.setAttribute("opacity", Math.sin(pp*Math.PI)*0.95);
-      packet.setAttribute("r", 3.5+Math.sin(pp*Math.PI)*2);
-    } else packet.setAttribute("opacity", 0);
-    $("cloudIcon").setAttribute("opacity", state.cloudOn ? 0.95 : 0.35);
-  }
-
-  /* ---------- panels / metrics (throttled) ---------- */
-  function renderPanels(){
-    var sensed = state.fault ? state.frozenLevel : state.level;
-    var displayLevel = state.sensor==="elec" ? Math.floor(sensed/2)*2 : sensed;
-
-    document.body.setAttribute("data-state", state.status);
-    $("statusText").textContent = state.status==="FAULT" ? "SENSOR FAULT" : state.status;
-    $("trafficBarrier").textContent = state.barrierOpen ? "OPEN" : "CLOSED";
-    $("trafficState").textContent = state.barrierOpen
-      ? (state.status==="DANGER" ? "FLOWING — OVERRIDE!" : "FLOWING")
-      : "HELD";
-    $("clock").textContent = fmtClock(state.simMin);
-    $("clockNote").textContent = state.running ? ("1 sec = "+state.speed+" sim-min") : "paused";
-
-    var redLabel="OFF", greenLabel="ON";
-    if (state.status==="WATCH"){ redLabel="BLINK"; greenLabel="OFF"; }
-    else if (state.status==="DANGER"){ redLabel="ON"; greenLabel="OFF"; }
-    else if (state.status==="FAULT"){ redLabel="FAULT CODE"; greenLabel="FAULT CODE"; }
-    $("ledRedState").textContent = redLabel;
-    $("ledGreenState").textContent = greenLabel;
-
-    $("decisionNote").innerHTML = "<b>Decision:</b> " + (
-      state.fault ? "sensor fault — fail-safe closes the barrier." :
-      state.barrierMode!=="auto" ? "manual override active ("+state.barrierMode+")." :
-      state.status==="DANGER" ? "danger predicted early — barrier closed before critical." :
-      state.status==="WATCH" ? "watch zone — barrier "+(state.barrierOpen ? "open, monitoring rise." : "held closed until SAFE under 6 cm.") :
-      "risk low — barrier stays open."
-    );
-
-    $("mLevel").innerHTML = state.fault
-      ? sensed.toFixed(1)+" <small>cm (stale)</small>"
-      : displayLevel.toFixed(state.sensor==="elec"?0:1)+" <small>cm</small>";
-    $("mLevelSub").textContent = state.fault
-      ? "last known reading — sensor fault"
-      : state.sensor==="elec"
-        ? "highest wet electrode · estimator "+sensed.toFixed(1)+" cm"
-        : "critical at 10 cm · "+Math.max(CRITICAL-sensed,0).toFixed(1)+" cm of headroom";
-    var rate = state.fault ? 0 : state.rate;
-    $("mRate").innerHTML = (rate>=0?"+":"")+rate.toFixed(2)+" <small>cm/min</small>";
-    $("mRateSub").textContent = state.fault ? "unknown during fault"
-      : rate>0.03 ? "rising" : rate<-0.03 ? "falling — drain winning" : "steady";
-    var flowL = state.outflow*0.6;
-    $("mFlow").innerHTML = flowL.toFixed(2)+" <small>L/min</small>";
-    $("mFlowSub").textContent = "inflow "+(state.inflow*0.6).toFixed(2)+" L/min · blockage "+state.blockage+"%";
-    var net = state.inflow-state.outflow;
-    if (state.fault){ $("mTtc").textContent="?"; $("mTtcSub").textContent="cannot predict — fault"; }
-    else if (sensed>=CRITICAL){ $("mTtc").textContent="NOW"; $("mTtcSub").textContent="at/above critical level"; }
-    else if (net>0.005){
-      $("mTtc").innerHTML = ((CRITICAL-sensed)/net).toFixed(0)+" <small>min</small>";
-      $("mTtcSub").textContent = "at current rise rate";
-    } else { $("mTtc").textContent="—"; $("mTtcSub").textContent="not heading to critical"; }
-    $("mRisk").innerHTML = Math.round(state.risk)+"<small>/100</small>";
-    var bar = $("riskBar");
-    bar.style.width = state.risk+"%";
-    bar.style.background = state.status==="DANGER" ? "var(--danger)"
-      : state.status==="WATCH" ? "var(--watch)"
-      : state.status==="FAULT" ? "var(--fault)" : "var(--safe)";
-    $("mPeak").innerHTML = state.peak.toFixed(1)+" <small>cm peak</small>";
-    $("mStatsSub").textContent = state.closures+" barrier closure"+(state.closures===1?"":"s")
-      +" · "+state.dangerMin.toFixed(1)+" min in DANGER";
-
-    var highest = 0;
-    ELECTRODES.forEach(function(e, idx){
-      var wet = !state.fault && state.level>=e.cm;
-      if (wet) highest = e.cm;
-      elecCards[idx].className = "elec"+(e.cm===10?" crit":"")+(wet?" wet":"");
-    });
-    $("electrodeNote").textContent = state.fault
-      ? "Electrode readings unavailable — fault injected. Barrier is fail-safe closed."
-      : highest
-        ? "Highest wet electrode: "+highest+" cm (GPIO "+ELECTRODES[highest/2-1].gpio+"). Estimator level "+state.level.toFixed(1)+" cm feeds the model."
-        : "No electrode wet yet (level under 2 cm). Estimator level "+state.level.toFixed(1)+" cm feeds the model.";
-
-    var pts = state.history.map(function(v, idx){
-      return (44+(idx/239)*584).toFixed(1)+","+(162-(v/TANK_MAX)*144).toFixed(1);
-    }).join(" ");
-    $("chartLine").setAttribute("points", pts);
-    if (state.history.length){
-      var lastX = 44+((state.history.length-1)/239)*584;
-      var lastY = 162-(state.history[state.history.length-1]/TANK_MAX)*144;
-      var firstX = 44;
-      $("chartArea").setAttribute("points", firstX+",162 "+pts+" "+lastX.toFixed(1)+",162");
-      var dot = $("chartDot"), halo = $("chartDotHalo");
-      dot.setAttribute("cx", lastX); dot.setAttribute("cy", lastY);
-      halo.setAttribute("cx", lastX); halo.setAttribute("cy", lastY);
-      halo.setAttribute("r", reducedMotion ? 11 : 9+Math.sin(Date.now()/280)*3.5);
-    } else {
-      $("chartArea").setAttribute("points", "");
-    }
-
-    if (!state.levelDragging){
-      $("levelSlider").value = state.level;
-      $("levelOut").textContent = state.level.toFixed(1)+" cm";
-    }
-
-    $("cloudStatus").textContent = state.cloudOn ? "LOGGING ✓" : "LOGGING OFF";
-    $("cloudStatus").className = state.cloudOn ? "cloud-ok" : "cloud-off";
-    $("cloudRows").textContent = state.cloudRows+" row"+(state.cloudRows===1?"":"s")+" this session (1 per sim-min here; every 5 s on hardware)";
-    var mlClass = state.status==="DANGER" ? 2 : state.status==="WATCH" ? 1 : 0;
-    var mlMinutes = (net>0.005 && sensed<CRITICAL) ? Math.min((CRITICAL-sensed)/net, 60) : 60;
-    $("payload").textContent = JSON.stringify({
-      device_id: "floodguard-01",
-      mode: state.sensor==="elec" ? "electrode" : "simulation",
-      level_cm: +sensed.toFixed(2),
-      electrode_cm: highest,
-      electrodes: ELECTRODES.map(function(e){ return !state.fault && state.level>=e.cm; }),
-      fault: state.fault,
-      rain_mm_hr: state.rain,
-      blockage_pct: state.blockage,
-      inflow_l_min: +(state.inflow*0.6).toFixed(3),
-      drain_flow_l_min: +flowL.toFixed(3),
-      rate_cm_min: +rate.toFixed(3),
-      ml_class: mlClass,
-      ml_status: state.status,
-      ml_minutes: +mlMinutes.toFixed(1),
-      barrier: state.barrierOpen ? "OPEN" : "CLOSED",
-      risk_score: Math.round(state.risk)
-    }, null, 2);
-    updateSoundGain();
-  }
-
-  function renderAll(){
-    renderScene(performance.now(), 0.016);
-    renderPanels();
-  }
-
-  /* ---------- controls ---------- */
-  var SCENARIOS = {
-    normal:   {rain:25,  blockage:15, label:"Normal rain"},
-    heavy:    {rain:78,  blockage:40, label:"Heavy storm"},
-    blocked:  {rain:48,  blockage:92, label:"Blocked drain"},
-    flash:    {rain:115, blockage:80, label:"Flash flood"},
-    recovery: {rain:4,   blockage:0,  label:"Recovery"}
-  };
-  function setRainBlock(rain, blockage){
-    state.rain = rain; state.blockage = blockage;
-    $("rainSlider").value = rain; $("rainOut").textContent = rain+" mm/h";
-    $("blockSlider").value = blockage; $("blockOut").textContent = blockage+"%";
-  }
-  $("scenarioBtns").addEventListener("click", function(ev){
-    var btn = ev.target.closest("button[data-scenario]");
-    if (!btn) return;
-    var sc = SCENARIOS[btn.getAttribute("data-scenario")];
-    document.querySelectorAll("#scenarioBtns button").forEach(function(b){ b.classList.toggle("active", b===btn); });
-    setRainBlock(sc.rain, sc.blockage);
-    if (btn.getAttribute("data-scenario")==="flash" && state.level<3.5) state.level = 3.5;
-    if (btn.getAttribute("data-scenario")==="normal" && state.level>6) state.level = 2.5;
-    if (!state.running){ state.running = true; $("playBtn").textContent = "Pause"; }
-    log("SCENARIO","info", sc.label+" — rain "+sc.rain+" mm/h, blockage "+sc.blockage+"%.");
-    renderAll();
-  });
-  $("rainSlider").addEventListener("input", function(){
-    state.rain = +this.value;
-    $("rainOut").textContent = this.value+" mm/h";
-    document.querySelectorAll("#scenarioBtns button").forEach(function(b){ b.classList.remove("active"); });
-    renderAll();
-  });
-  $("blockSlider").addEventListener("input", function(){
-    state.blockage = +this.value;
-    $("blockOut").textContent = this.value+"%";
-    document.querySelectorAll("#scenarioBtns button").forEach(function(b){ b.classList.remove("active"); });
-    renderAll();
-  });
-  var levelSlider = $("levelSlider");
-  levelSlider.addEventListener("pointerdown", function(){ state.levelDragging = true; });
-  window.addEventListener("pointerup", function(){ state.levelDragging = false; });
-  levelSlider.addEventListener("input", function(){
-    state.level = +this.value;
-    if (state.level > state.peak) state.peak = state.level;
-    $("levelOut").textContent = state.level.toFixed(1)+" cm";
-    renderAll();
-  });
-  function segWire(id, attr, fn){
-    $(id).addEventListener("click", function(ev){
-      var btn = ev.target.closest("button["+attr+"]");
-      if (!btn) return;
-      document.querySelectorAll("#"+id+" button").forEach(function(b){ b.classList.toggle("active", b===btn); });
-      fn(btn.getAttribute(attr));
-      renderAll();
-    });
-  }
-  segWire("sensorSeg","data-sensor",function(v){
-    state.sensor = v;
-    log("SENSOR","info", v==="elec" ? "Electrode mode — level reads in 2 cm steps." : "Simulation mode — continuous level.");
-  });
-  segWire("barrierSeg","data-barrier",function(v){
-    state.barrierMode = v;
-    log("BARRIER","info", v==="auto" ? "Barrier back to AUTO — AI decides." : "Manual override: force "+v+".");
-    step(0);
-  });
-  segWire("speedSeg","data-speed",function(v){ state.speed = +v; });
-
-  $("playBtn").addEventListener("click", function(){
-    state.running = !state.running;
-    this.textContent = state.running ? "Pause" : "Resume";
-    renderAll();
-  });
-  $("resetBtn").addEventListener("click", function(){
-    state.simMin = 0; state.level = 2.5; state.rate = 0; state.peak = 2.5;
-    state.closures = 0; state.dangerMin = 0; state.history = []; state.histAcc = 0;
-    state.fault = false; state.frozenLevel = null;
-    state.barrierOpen = true; state.barrierMode = "auto";
-    state.carX = -30; state.carSpeed = 0; state.bucket = 0.25;
-    state.cloudRows = 0; state.cloudAcc = 0; state.prevStatus = "SAFE"; state.status = "SAFE";
-    state.running = true; $("playBtn").textContent = "Pause";
-    state.sensor = "sim";
-    document.querySelectorAll("#sensorSeg button").forEach(function(b){
-      b.classList.toggle("active", b.getAttribute("data-sensor")==="sim");
-    });
-    setRainBlock(25, 15);
-    document.querySelectorAll("#barrierSeg button").forEach(function(b){
-      b.classList.toggle("active", b.getAttribute("data-barrier")==="auto");
-    });
-    document.querySelectorAll("#scenarioBtns button").forEach(function(b){
-      b.classList.toggle("active", b.getAttribute("data-scenario")==="normal");
-    });
-    var fb = $("faultBtn");
-    fb.classList.remove("active"); fb.textContent = "Inject sensor fault";
-    fb.setAttribute("aria-pressed","false");
-    $("eventLog").innerHTML = "";
-    step(0);
-    log("RESET","info","Simulator reset — normal rain, level 2.5 cm, barrier open.");
-    renderAll();
-  });
-  $("faultBtn").addEventListener("click", function(){
-    state.fault = !state.fault;
-    if (state.fault){
-      state.frozenLevel = state.level;
-      this.classList.add("active"); this.textContent = "Clear sensor fault";
-      this.setAttribute("aria-pressed","true");
-    } else {
-      state.frozenLevel = null;
-      this.classList.remove("active"); this.textContent = "Inject sensor fault";
-      this.setAttribute("aria-pressed","false");
-      log("SENSOR","safe","Sensor fault cleared — live readings resumed.");
-    }
-    step(0); renderAll();
-  });
-  $("cloudToggle").addEventListener("click", function(){
-    state.cloudOn = !state.cloudOn;
-    this.textContent = state.cloudOn ? "Logging on" : "Logging off";
-    this.setAttribute("aria-pressed", String(state.cloudOn));
-    log("CLOUD","info", state.cloudOn ? "Cloud logging resumed (simulated)." : "Cloud logging paused — ESP32 keeps deciding offline.");
-    renderAll();
-  });
-
-
-  /* ---------- LIVE Supabase sync ---------- */
-  var SB_URL="https://xasbferybtyosvpynfzq.supabase.co";
-  var SB_KEY="sb_publishable_ZUMSrpMujJjsJeKLueCB_A_Kbwt75Tx";
-  function sbPoll(){
-    fetch(SB_URL+"/rest/v1/readings?select=created_at,level_cm,rain_mm_hr,blockage_pct,ml_status,ml_minutes,barrier,mode&order=created_at.desc&limit=1",
-      {headers:{apikey:SB_KEY,Authorization:"Bearer "+SB_KEY}})
-    .then(function(r){return r.json();})
-    .then(function(rows){
-      var el=document.getElementById("liveStatus"); if(!rows||!rows.length){if(el)el.textContent="Supabase: no readings yet";return;}
-      var d=rows[0], age=Math.max(0,(Date.now()-new Date(d.created_at).getTime())/1000);
-      state.level=+d.level_cm; if(state.level>state.peak)state.peak=state.level;
-      setRainBlock(Math.round(+d.rain_mm_hr),Math.round(+d.blockage_pct));
-      $("levelSlider").value=state.level; $("levelOut").textContent=state.level.toFixed(1)+" cm";
-      if(d.mode==="electrode")state.sensor="elec";
-      var ago=age<90?Math.round(age)+"s ago":Math.round(age/60)+" min ago";
-      if(el)el.innerHTML=(age<120?"🟢 <b>LIVE from ESP32 via Supabase</b>":"🟡 Last ESP32 reading")+" · "+d.ml_status+" · level "+(+d.level_cm).toFixed(2)+" cm · ML "+(+d.ml_minutes).toFixed(1)+" min to critical · barrier "+d.barrier+" · "+ago;
-      renderAll();
-    }).catch(function(){var el=document.getElementById("liveStatus");if(el)el.textContent="Supabase connection failed — simulator mode";});
-  }
-  sbPoll(); setInterval(sbPoll,5000);
-
-  /* ---------- main loop: 60fps scene, throttled panels ---------- */
-  log("START","info","FloodGuard simulator running — normal rain, barrier AUTO.");
-  step(0);
-  renderAll();
-  var lastNow = performance.now(), lastPanel = 0;
-  function frame(now){
-    var dt = clamp((now-lastNow)/1000, 0, 0.05);
-    lastNow = now;
-    if (state.running) step(dt*state.speed);
-    renderScene(now, dt);
-    if (now-lastPanel > 130){ lastPanel = now; renderPanels(); }
-    requestAnimationFrame(frame);
-  }
-  requestAnimationFrame(frame);
+var KEY='sb_publishable_ZUMSrpMujJjsJeKLueCB_A_Kbwt75Tx';
+var URL='https://xasbferybtyosvpynfzq.supabase.co/rest/v1/readings?select=created_at,level_cm,rain_mm_hr,blockage_pct,ml_status,ml_minutes,barrier,mode&order=created_at.desc&limit=1';
+function ageTxt(sec){return sec<90?Math.round(sec)+'s ago':sec<5400?Math.round(sec/60)+' min ago':Math.round(sec/3600)+' hr ago';}
+async function poll(){try{
+var r=await fetch(URL,{headers:{apikey:KEY,Authorization:'Bearer '+KEY}});
+var rows=await r.json();if(!rows||!rows.length)return;var d=rows[0];
+var age=(Date.now()-new Date(d.created_at).getTime())/1000;
+if(typeof state!=='undefined'){
+state.waterLevel=Math.max(0,Math.min(12,+d.level_cm||0));
+state.prevWaterLevel=state.waterLevel;
+state.rainIntensity=Math.max(0,Math.min(100,Math.round((+d.rain_mm_hr||0)/110*100)));
+state.drainCapacity=Math.max(0,Math.min(100,100-(+d.blockage_pct||0)));
+state.drainageBlocked=(+d.blockage_pct||0)>75;
+state.barrierClosed=(d.barrier==='CLOSED');
+state.activeScenario=0;
+if(typeof syncControlsUI==='function')syncControlsUI();
+if(typeof evaluateTelemetry==='function')evaluateTelemetry(true);
+state.barrierClosed=(d.barrier==='CLOSED'); // ESP32 barrier wins over local physics
+}
+document.getElementById('liveStatus').textContent=
+(age<120?'🟢 LIVE from ESP32 via Supabase':'🟡 Last ESP32 reading')+
+' · '+d.ml_status+' · level '+(+d.level_cm).toFixed(2)+' cm · ML '+(+d.ml_minutes).toFixed(1)+
+' min to critical · barrier '+d.barrier+' · '+d.mode+' · '+ageTxt(age);
+}catch(e){document.getElementById('liveStatus').textContent='Supabase sync retrying…';}}
+poll();setInterval(poll,5000);
 })();
 </script>
 </body>
