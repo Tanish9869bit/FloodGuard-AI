@@ -24,9 +24,10 @@
 // Modes:
 //   SIMULATION (default, works with only the 2 LEDs wired):
 //     level is simulated; demo speed multiplies simulation time.
-//   ULTRASONIC (real HC-SR04): ping every ~100 ms, median-of-5 +
-//     smoothing; rate measured from level change. No echo repeatedly
-//     = FAULT, barrier fails safe. Simulation is default/fallback.
+//   ULTRASONIC (real HC-SR04): REAL-TIME ping every 60 ms,
+//     median-of-3 (180 ms window) + 0.90 level update each ping;
+//     rate measured over ~500 ms windows. ~1 s of no echo (17 pings)
+//     = FAULT, barrier fails safe. Simulation default.
 // OLED (optional): 0.96" SSD1306 I2C, SDA=GPIO21 SCL=GPIO22,
 //   VCC->3V3 GND->GND. Auto-detected (0x3C/0x3D); absent = skipped.
 // Pump (optional): GPIO23 PWM *signal only* -> transistor/MOSFET/
@@ -66,6 +67,8 @@ const int GREEN_PIN = 18; // physical green LED is on D18
 const int TRIG_PIN = 25;             // HC-SR04 Trig
 const int ECHO_PIN = 26;             // HC-SR04 Echo via 1k/2k divider
 const float SENSOR_HEIGHT_CM = 15.0; // sensor face above tank bottom
+const unsigned long ULTRASONIC_INTERVAL_MS = 60;   // REAL-TIME HC-SR04 cycle (>50 ms safe)
+const unsigned long HISTORY_INTERVAL_MS = 250;     // graph point every 250 ms
 const int OLED_SDA_PIN = 21;
 const int OLED_SCL_PIN = 22;
 const int PUMP_PIN = 23;
@@ -130,10 +133,10 @@ float electrodeCm = 0;               // derived highest level mark (compat field
 bool ultrasonicFault = false;
 float ultrasonicCm = -1;             // last median distance cm, -1 = no echo yet
 bool ultrasonicOk = false;           // last ping returned a valid echo
-float ultraBuf[5] = {0, 0, 0, 0, 0}; // median-of-5 distance buffer
+float ultraBuf[3] = {0, 0, 0};       // median-of-3 distances (180 ms window)
 int ultraBufCount = 0, ultraBufIdx = 0;
-int ultraFailCount = 0;              // consecutive no-echo pings
-int ultraOkStreak = 0;               // consecutive valid pings (auto-live)
+int ultraFailCount = 0;              // consecutive no-echo pings (60 ms each)
+int ultraOkStreak = 0;               // consecutive valid pings (auto-live at 3)
 bool manualModeOverride = false;     // user clicked Simulation this boot
 bool autoUltrasonic = false;         // live mode entered automatically
 unsigned long lastUltraPingMs = 0, lastUltraOkMs = 0;
@@ -280,7 +283,7 @@ void readUltrasonic() {
   float distCm = echoUs * 0.0343f / 2.0f;
   if (echoUs == 0 || distCm < 2.0f || distCm > 30.0f) {
     ultrasonicOk = false; ultraOkStreak = 0;
-    if (++ultraFailCount >= 10) ultrasonicFault = true;  // ~1 s of no echo
+    if (++ultraFailCount >= 17) ultrasonicFault = true; // ~1 s no echo at 60 ms/ping
     return;
   }
   ultraFailCount = 0; ultraOkStreak++;
@@ -288,10 +291,10 @@ void readUltrasonic() {
   ultrasonicFault = false;
   lastUltraOkMs = millis();
   ultraBuf[ultraBufIdx] = distCm;
-  ultraBufIdx = (ultraBufIdx + 1) % 5;
-  if (ultraBufCount < 5) ultraBufCount++;
+  ultraBufIdx = (ultraBufIdx + 1) % 3;
+  if (ultraBufCount < 3) ultraBufCount++;
   // Median of buffered distances (rejects spikes / ripples)
-  float sorted[5];
+  float sorted[3];
   for (int i = 0; i < ultraBufCount; i++) sorted[i] = ultraBuf[i];
   for (int i = 0; i < ultraBufCount; i++)
     for (int j = i + 1; j < ultraBufCount; j++)
@@ -299,22 +302,22 @@ void readUltrasonic() {
   ultrasonicCm = sorted[ultraBufCount / 2];
   // Auto-live: stable HC-SR04 -> live sensing feeds ML/LEDs/barrier/OLED/
   // Supabase/dashboard, unless user manually chose Simulation this boot.
-  if (!ultrasonicMode && !manualModeOverride && ultraOkStreak >= 5) {
+  if (!ultrasonicMode && !manualModeOverride && ultraOkStreak >= 3) {
     ultrasonicMode = true; autoUltrasonic = true;
     ultraLevelInit = false; measuredRateValid = false; ultraPrevLevelMs = 0;
   }
   if (!ultrasonicMode) return;  // ping also runs in sim mode for detection hint
   float rawLevel = constrain(SENSOR_HEIGHT_CM - ultrasonicCm, 0.0f, 12.0f);
   if (!ultraLevelInit) { levelCm = rawLevel; ultraLevelInit = true; }
-  else levelCm += 0.35f * (rawLevel - levelCm);  // smoothing
+  else levelCm += 0.90f * (rawLevel - levelCm);  // near-instant real-time update
   levelCm = constrain(levelCm, 0.0f, 12.0f);
-  // Measured rate from level change over >= 1 s windows
+  // Measured rate over ~500 ms windows (not per 60 ms ping: too noisy).
   unsigned long now = millis();
   if (ultraPrevLevelMs == 0) { ultraPrevLevelCm = levelCm; ultraPrevLevelMs = now; }
-  else if (now - ultraPrevLevelMs >= 1000) {
+  else if (now - ultraPrevLevelMs >= 500) {
     float r = (levelCm - ultraPrevLevelCm) / ((now - ultraPrevLevelMs) / 60000.0f);
-    r = constrain(r, -10.0f, 10.0f);
-    measuredRateCmMin = measuredRateValid ? (0.7f * measuredRateCmMin + 0.3f * r) : r;
+    r = constrain(r, -30.0f, 30.0f);
+    measuredRateCmMin = measuredRateValid ? (0.5f * measuredRateCmMin + 0.5f * r) : r;
     measuredRateValid = true;
     ultraPrevLevelCm = levelCm; ultraPrevLevelMs = now;
   }
@@ -322,33 +325,38 @@ void readUltrasonic() {
 
 void tick() {
   unsigned long now = millis();
+  // REAL-TIME HC-SR04 ping every 60 ms in both modes, checked BEFORE
+  // the tick dt gate so sensing is never delayed by it. Anchored
+  // schedule; pulseIn timeout 30 ms. Level updates immediately.
+  if (lastUltraPingMs == 0) {
+    lastUltraPingMs = now;
+    readUltrasonic();
+  } else if (now - lastUltraPingMs >= ULTRASONIC_INTERVAL_MS) {
+    lastUltraPingMs += ULTRASONIC_INTERVAL_MS;
+    if (now - lastUltraPingMs >= ULTRASONIC_INTERVAL_MS) lastUltraPingMs = now;
+    readUltrasonic();
+    now = millis();
+  }
   float dt = (now - lastTick) / 1000.0;
-  if (dt < 0.05) return;
+  if (dt < 0.01) return;
   lastTick = now;
 
   updateAutoSensors(dt);
   computeSimulation();
   updatePump(dt);
-
-  // Ping HC-SR04 every ~100 ms in both modes (detection hint in sim
-  // mode; drives level only in ultrasonic mode). pulseIn timeout 30 ms.
-  if (now - lastUltraPingMs >= 100) {
-    lastUltraPingMs = now;
-    readUltrasonic();
-  }
   if (!ultrasonicMode) {
     levelCm += simRateCmMin * (dt * demoSpeed) / 60.0;
     levelCm = constrain(levelCm, 0.0f, 12.0f);
     blendedRateCmMin = simRateCmMin;
   } else {
     // Level comes from readUltrasonic(); frozen while FAULT (no echo).
-    bool fresh = measuredRateValid && (now - lastUltraOkMs < 10000);
+    bool fresh = measuredRateValid && (now - lastUltraOkMs < 2000);
     blendedRateCmMin = fresh ? (0.6 * measuredRateCmMin + 0.4 * simRateCmMin)
                              : simRateCmMin;
   }
   updateLevelMarks();
 
-  if (now - lastMlTick >= 250) {
+  if (now - lastMlTick >= 100) { // ML 10 Hz, tracks real-time level
     lastMlTick = now;
     mlConfidence = predictFloodRiskProbabilities(
         levelCm, blendedRateCmMin, rainMmHr, blockagePct, drainLMin, mlProb);
@@ -363,7 +371,7 @@ void tick() {
   if (statusName() == "DANGER") dangerMillis += (unsigned long)(dt * 1000);
   updateBarrier();
 
-  if (now - lastHistoryTick >= 500) {
+  if (now - lastHistoryTick >= HISTORY_INTERVAL_MS) { // graph point every 250 ms
     lastHistoryTick = now;
     history[historyIndex] = (ultrasonicMode && ultrasonicFault) ? -1 : levelCm;
     historyIndex = (historyIndex + 1) % HISTORY_SIZE;
@@ -404,6 +412,8 @@ String statusJson() {
   j += "\"sensorHeightCm\":15,\"autoUltrasonic\":" + String(autoUltrasonic ? "true" : "false") + ",";
   j += "\"manualModeOverride\":" + String(manualModeOverride ? "true" : "false") + ",";
   j += "\"lastUltraOkAgeMs\":" + String(lastUltraOkMs ? (long)(millis()-lastUltraOkMs) : -1) + ",";
+  j += "\"ultrasonicIntervalMs\":" + String(ULTRASONIC_INTERVAL_MS) + ",";
+  j += "\"nextUltraInMs\":" + String(lastUltraPingMs ? (long)max(0L, (long)(lastUltraPingMs + ULTRASONIC_INTERVAL_MS - millis())) : 0) + ",";
   j += "\"fault\":" + String((ultrasonicMode && ultrasonicFault) ? "true" : "false") + ",";
   j += "\"electrodes\":[";
   for (int i = 0; i < 5; i++) { if (i) j += ","; j += acceptedWet[i] ? "true" : "false"; }
@@ -819,7 +829,7 @@ Ultrasonic HC-SR04 (real, Trig D25 Echo D26 via 1k/2k divider) + virtual rain/fl
 <div class='stat'><b id='luStatus'>—</b><span>STATUS</span><i id='luMode'>—</i></div>
 <div class='stat'><b id='luMl'>—</b><span>ML PREDICTION</span><i id='luMlSub'>—</i></div>
 <div class='stat'><b id='luBarrier'>—</b><span>BARRIER · SUPABASE</span><i id='luCloud'>—</i></div>
-</div><p class='cap'>Live every 500 ms. Stable echo auto-switches to Ultrasonic (real) unless you click Simulation. Rain/flow remain simulated.</p></div>
+</div><p class='cap'>REAL-TIME · 60ms sensing · 100ms dashboard. Three valid pings auto-switch to Ultrasonic (real) unless you click Simulation. Rain/flow remain simulated.</p></div>
 <div class='wrap' id='dashSection'>
 
 <div class='card'><h3>Hydrology — live state</h3>
@@ -844,7 +854,7 @@ CRITICAL 10 cm (configurable demo zones for the scale model)</p>
 <div class='stat'><b id='quality'>—</b><span>DATA QUALITY</span><i id='qualitySub'>—</i></div>
 <div class='stat'><b id='cloud'>OFF</b><span>SUPABASE CLOUD LOG</span></div>
 <div class='stat'><b id='uptime'>—</b><span>ESP32 UPTIME</span><i id='heap'>free heap —</i></div>
-<div class='stat'><b id='samples'>0</b><span>TELEMETRY SAMPLES</span><i>this page session, 2 Hz</i></div>
+<div class='stat'><b id='samples'>0</b><span>TELEMETRY SAMPLES</span><i>this page session, 1 Hz</i></div>
 </div></div>
 
 <div class='card'><h3>Physics — derived quantities</h3>
@@ -954,7 +964,7 @@ No relay needed. Test moves return to barrier control after 10 s.</p>
 <div id='simSection'>
 <div class='simbar'><span id='fps'>— FPS</span>
 <span id='syncInfo'>● SYNCED WITH ESP32 · waiting for first /status poll…</span>
-<span style='color:#8fa6b3'>60 FPS · requestAnimationFrame · state interpolated between 2 Hz polls</span></div>
+<span style='color:#8fa6b3'>60 FPS · requestAnimationFrame · state interpolated between 1 Hz live polls</span></div>
 <canvas id='simCanvas' width='1400' height='620'></canvas>
 <p class='cap'>Virtual simulator — mirrors live ESP32 state; live HC-SR04 ultrasonic sensing (Trig D25/Echo D26), rain/flow simulated ·
 tank level, level marks, barrier, LEDs and ML readout all follow the board in real time</p>
@@ -1058,11 +1068,11 @@ function thr(cm,col,lab){x.strokeStyle=col;x.setLineDash([5,4]);x.beginPath();
 x.moveTo(L,Y(cm));x.lineTo(L+pw,Y(cm));x.stroke();x.setLineDash([]);
 x.fillStyle=col;x.fillText(lab,L+4,Y(cm)-3);}
 thr(5,'#fbbf24','WATCH 5');thr(8.5,'#ff5a5a','DANGER 8.5');thr(10,'#f472b6','CRITICAL 10');
-// now divider + static x labels (history = 90 samples x 0.5 s = 45 s)
+// now divider + static x labels (history = 90 samples x 250 ms = 22.5 s)
 let nowX=L+histW;
 x.strokeStyle='#2b4a5e';x.beginPath();x.moveTo(nowX,T);x.lineTo(nowX,T+ph);x.stroke();
 x.fillStyle='#7e97a6';x.textAlign='center';
-x.fillText('-45 s',L+16,H-8);x.fillText('now',nowX,H-8);
+x.fillText('-22 s',L+16,H-8);x.fillText('now',nowX,H-8);
 return chartBg;}
 function drawChart(s,now){
 let c=$('chart');if(!chartCtx)chartCtx=c.getContext('2d');
@@ -1081,10 +1091,10 @@ let horizon=s.rate>0.005?Math.min(Math.max((10-s.level)/s.rate,2),30):10;
 x.fillStyle='#7e97a6';x.textAlign='center';
 x.fillText('+'+horizon.toFixed(0)+' min forecast',nowX+fcW/2,H-8);
 // history: smooth-scrolling filled area + smoothed line.
-// Fractional shift between 500 ms polls so it flows at 60 fps, no 0.5 s jump;
+// Fractional shift between 250 ms history points, flows at 60 fps;
 // interpolated current level appended at the right edge (nowX).
 let h=s.history,pts=[];
-let off=REDUCED?0:Math.max(0,Math.min(1,((now||performance.now())-lastPollAt)/500));
+let off=REDUCED?0:Math.max(0,Math.min(1,((now||performance.now())-lastPollAt)/250));
 for(let i=0;i<h.length;i++)if(h[i]>=0)
 pts.push([L+(i-off)/(h.length-1)*histW,Y(h[i])]);
 pts.push([nowX,Y(s.level)]);
@@ -1168,7 +1178,8 @@ x.fillText('HIDDEN ×32',345,H-6);x.fillText('SOFTMAX ×3',452,H-6);
 // ---- smooth display state: lerp toward /status targets every frame ----
 let T=null,D=null,txtCache={};
 function setTxt(id,v){if(txtCache[id]!==v){txtCache[id]=v;$(id).textContent=v;}}
-async function refresh(){try{let r=await fetch('/status');let s=await r.json();
+let refreshBusy=false;
+async function refresh(){if(refreshBusy)return;refreshBusy=true;try{let r=await fetch('/status');let s=await r.json();
 latestStatus=s;lastPollAt=performance.now();syncSimControls(s);
 samples++;setTxt('samples',''+samples);
 document.body.dataset.state=s.status;
@@ -1181,7 +1192,7 @@ setTxt('modeLabel','Mode: '+(s.mode=='ultrasonic'||s.mode=='electrode'?
 setTxt('luDist',s.ultrasonicOk?s.ultrasonicCm.toFixed(2)+' cm':'no echo');
 setTxt('luLevel',s.mode=='ultrasonic'?s.level.toFixed(2)+' cm':Math.max(0,Math.min(12,15-s.ultrasonicCm)).toFixed(2)+' cm (preview)');
 setTxt('luOk',s.ultrasonicOk?'ECHO OK ✓':'NO ECHO ⚠');
-setTxt('luAge','last echo '+(s.lastUltraOkAgeMs>=0?(s.lastUltraOkAgeMs/1000).toFixed(1)+' s ago':'—'));
+setTxt('luAge','last echo '+(s.lastUltraOkAgeMs>=0?s.lastUltraOkAgeMs+' ms ago':'—')+' · next ping in '+(s.nextUltraInMs||0)+' ms · REAL-TIME 60ms sensing · 100ms dashboard');
 setTxt('luStatus',s.status);
 setTxt('luMode',s.mode=='ultrasonic'?(s.autoUltrasonic?'ULTRASONIC (real, auto-live)':'ULTRASONIC (real)'):'SIMULATION'+(s.manualModeOverride?' (manual)':''));
 setTxt('luMl',['SAFE','WATCH','DANGER'][s.mlClass]+' '+(s.mlConfidence*100).toFixed(1)+'%');
@@ -1221,12 +1232,12 @@ if(!D||REDUCED)D=JSON.parse(JSON.stringify(T));
 if(s.status!=lastStatus){if(lastStatus)logEvent('Status '+lastStatus+' → '+
 s.status+' at '+s.level.toFixed(2)+' cm · ML conf '+(s.mlConfidence*100).toFixed(0)+'%');
 lastStatus=s.status;}
-}catch(e){}}
+}catch(e){}finally{refreshBusy=false;}}
 let dashRaf=0,dashLastT=0,frameNo=0;
 function dashFrame(now){dashRaf=0;if(simVisible||!latestStatus){
 if(!simVisible)dashRaf=requestAnimationFrame(dashFrame);return;}
 let dt=Math.min(.05,(now-dashLastT)/1000||.016);dashLastT=now;frameNo++;
-let s=latestStatus,k=REDUCED?1:1-Math.exp(-dt*7);
+let s=latestStatus,k=REDUCED?1:1-Math.exp(-dt*25); // tau ~40 ms, no perceptible lag
 if(T&&D){for(let f of['level','rate','risk','peak','mlMinutes','conf','inflow','drain'])
 D[f]+=(T[f]-D[f])*k;
 for(let i=0;i<3;i++)D.prob[i]+=(T.prob[i]-D.prob[i])*k;}
@@ -1237,6 +1248,7 @@ setTxt('level',s.fault?'Ultrasonic fault — no echo, check wiring':
 'Level '+d.level.toFixed(2)+' cm'+((s.mode=='ultrasonic'||s.mode=='electrode')?
 ' (HC-SR04, '+(s.ultrasonicOk?s.ultrasonicCm.toFixed(1)+' cm to water':'no echo')+')'
 :' (simulated)'));
+if(s.nextUltraInMs!==undefined)setTxt('luAge','last echo '+(s.lastUltraOkAgeMs>=0?Math.round(s.lastUltraOkAgeMs+now-lastPollAt)+' ms ago':'—')+' · next ping in '+Math.max(0,Math.round(s.nextUltraInMs-(now-lastPollAt)))+' ms · REAL-TIME 60ms sensing · 100ms dashboard');
 setTxt('risk',''+Math.round(d.risk));
 setTxt('rate',(d.rate>=0?'+':'')+d.rate.toFixed(2)+' cm/min');
 setTxt('rateMm',(d.rate*10>=0?'+':'')+(d.rate*10).toFixed(1)+' mm/min');
@@ -1366,7 +1378,7 @@ x.setTransform(c.width/1400,0,0,c.width/1400,0,0);
 let s=latestStatus||{level:3,status:'SAFE',rate:0,rain:10,blockage:20,inflow:.3,
 drainFlow:.3,barrier:'OPEN',mlClass:0,mlProb:[1,0,0],mlMinutes:60,risk:5,
 mode:'simulation',electrodes:[1,0,0,0,0],cloud:false,uploadCode:0,sensorAuto:false};
-let k=1-Math.exp(-dt*3.2);dispLevel+=(s.level-dispLevel)*k;
+let k=1-Math.exp(-dt*18);dispLevel+=(s.level-dispLevel)*k; // real-time sim level
 barrierFrac+=(((s.barrier=='CLOSED')?1:0)-barrierFrac)*(1-Math.exp(-dt*2.2));
 let rainN=Math.round(Math.min(260,s.rain/110*260));
 // sky darkens with rain + lightning
@@ -1626,9 +1638,9 @@ x.fillText('flow '+s.drainFlow.toFixed(2)+' L/min · blockage '+s.blockage+
 document.querySelectorAll('input[type=range]').forEach(el=>
 el.addEventListener('input',()=>paintSlider(el)));
 paintAllSliders();
-setInterval(refresh,500);refresh();
+setInterval(refresh,100);refresh(); // REAL-TIME dashboard poll every 100 ms
 dashLastT=performance.now();dashRaf=requestAnimationFrame(dashFrame);
-logEvent('Dashboard connected · telemetry 2 Hz, smooth 60 fps rendering');
+logEvent('Dashboard connected · REAL-TIME ultrasonic 60ms sensing, 100ms dashboard, 60 fps rendering');
 </script></body></html>
 )HTML");
 }
