@@ -1,7 +1,7 @@
 // FloodGuard AI - ESP32 dashboard with electrodes + simulation + ML
 // ------------------------------------------------------------------
 // REAL hardware:
-//   Red LED D18, Green LED D19 (330 ohm each, as already wired)
+//   Red LED D19, Green LED D18 (as wired on breadboard) (330 ohm each, as already wired)
 //   Electrodes (tank-alarm style, BC547 per level, see README):
 //     Common rod  -> GPIO 14 via 4.7k (pulsed only while reading)
 //     2 cm  -> GPIO 32    4 cm -> GPIO 33    6 cm -> GPIO 25
@@ -58,8 +58,8 @@
 #define CLOUD_ENABLED 0
 #endif
 
-const int RED_PIN = 18;
-const int GREEN_PIN = 19;
+const int RED_PIN = 19; // physical red LED is on D19 on Tanish's breadboard
+const int GREEN_PIN = 18; // physical green LED is on D18
 const int COMMON_PIN = 14;
 const int OLED_SDA_PIN = 21;
 const int OLED_SCL_PIN = 22;
@@ -136,7 +136,10 @@ const int HISTORY_SIZE = 90;
 float history[HISTORY_SIZE];
 int historyIndex = 0;
 
+bool ledRedOn=false, ledGreenOn=false;
 void setLed(int pin, int brightness) {
+  if(pin==RED_PIN) ledRedOn = brightness>0;
+  if(pin==GREEN_PIN) ledGreenOn = brightness>0;
   ledcWrite(pin, constrain(brightness, 0, 255));
 }
 
@@ -363,6 +366,8 @@ void driveLeds() {
 String statusJson() {
   String j = "{";
   j += "\"mode\":\"" + String(electrodeMode ? "electrode" : "simulation") + "\",";
+  j += "\"redLed\":" + String(ledRedOn?"true":"false") + ",";
+  j += "\"greenLed\":" + String(ledGreenOn?"true":"false") + ",";
   j += "\"level\":" + String(levelCm, 2) + ",";
   j += "\"electrodeCm\":" + String(electrodeCm, 0) + ",";
   j += "\"fault\":" + String((electrodeMode && electrodeFault) ? "true" : "false") + ",";
@@ -1236,12 +1241,8 @@ x.fillStyle='#0f172a';rr(x,ex+24,ey+18,70,52,5);x.fill();
 x.fillStyle='#e2e8f0';x.textAlign='center';x.font='bold 12px monospace';
 x.fillText('ESP32',ex+59,ey+42);x.font='10px monospace';
 x.fillText('WROOM-32',ex+59,ey+58);
-let tPhase=simT%1,redOn=false,grnOn=false;
-if(s.status=='DANGER')redOn=tPhase<.55;
-else if(s.status=='WATCH'){redOn=tPhase<.5;grnOn=!redOn;}
-else if(s.status=='FAULT'){redOn=grnOn=(simT%.5)<.25;}
-else grnOn=true;
-[['D18 RED',redOn,'#ef4444',ey+104],['D19 GRN',grnOn,'#22c55e',ey+140]].forEach(L=>{
+let redOn=!!s.redLed,grnOn=!!s.greenLed; // exact ESP32 LED state, phase-synced
+[['D19 RED',redOn,'#ef4444',ey+104],['D18 GRN',grnOn,'#22c55e',ey+140]].forEach(L=>{
 x.beginPath();x.arc(ex+30,L[3],11,0,7);
 x.fillStyle=L[1]?L[2]:'#1e293b';
 if(L[1]){x.shadowColor=L[2];x.shadowBlur=22;}x.fill();x.shadowBlur=0;
