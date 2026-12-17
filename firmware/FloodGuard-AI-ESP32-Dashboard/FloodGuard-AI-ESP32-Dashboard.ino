@@ -31,6 +31,9 @@
 // Pump (optional): GPIO23 PWM *signal only* -> transistor/MOSFET/
 //   relay driver, pump on separate 5V supply + flyback diode.
 //   NEVER power the pump from GPIO23. Default OFF at boot.
+// Servo barrier (optional): signal GPIO13 (50 Hz PWM). Servo red ->
+//   external 5V supply, brown/black -> GND common with ESP32.
+//   NEVER power the servo from ESP32 3V3. No relay needed.
 // Safety overrides: 10 cm electrode wet = DANGER; impossible electrode
 // pattern = FAULT and barrier fails safe (closed).
 // Thresholds/formulas are demo values for the 30x20 cm scale model,
@@ -61,6 +64,7 @@ const int COMMON_PIN = 14;
 const int OLED_SDA_PIN = 21;
 const int OLED_SCL_PIN = 22;
 const int PUMP_PIN = 23;
+const int SERVO_PIN = 13;            // barrier servo signal (external 5V for servo)
 const int LEVEL_PINS[5] = {32, 33, 25, 26, 27};
 const float LEVEL_CM[5] = {2, 4, 6, 8, 10};
 const float CRITICAL_CM = 10.0;
@@ -104,6 +108,17 @@ String pumpMode = "off";             // off | on | auto (follow rain)
 int pumpManualSpeed = 60;            // % for manual ON
 float pumpSpeedActual = 0;           // % actually driven (smoothed)
 bool pumpCutoff = false;             // overflow/fault safety cutoff
+// --- Servo barrier state (calibration: change defaults here) ---
+float servoOpenDeg = 90.0f;          // SERVO_OPEN_DEG: arm up
+float servoClosedDeg = 0.0f;         // SERVO_CLOSED_DEG: arm horizontal
+float servoDeg = 90.0f;              // current commanded angle
+float servoTargetDeg = 90.0f;
+float servoManualDeg = 90.0f;
+unsigned long servoManualUntilMs = 0;
+bool servoSweepActive = false;
+int servoSweepStage = 0;
+unsigned long servoSweepStageMs = 0;
+float servoLastWrittenDeg = -999.0f;
 
 // --- Electrode state ---
 bool acceptedWet[5] = {false, false, false, false, false};
@@ -378,6 +393,10 @@ String statusJson() {
   j += "\"pumpCutoff\":" + String(pumpCutoff ? "true" : "false") + ",";
   j += "\"oledPresent\":" + String(oledPresent ? "true" : "false") + ",";
   j += "\"oledAddr\":\"" + String(oledPresent ? (oledAddr == 0x3C ? "0x3C" : "0x3D") : "") + "\",";
+  j += "\"servoDeg\":" + String(servoDeg, 1) + ",";
+  j += "\"servoTarget\":" + String(servoTargetDeg, 1) + ",";
+  j += "\"servoOpen\":" + String(servoOpenDeg, 1) + ",";
+  j += "\"servoClosed\":" + String(servoClosedDeg, 1) + ",";
   j += "\"override\":\"" + barrierOverride + "\",";
   j += "\"risk\":" + String(riskScore()) + ",";
   j += "\"peak\":" + String(peakCm, 1) + ",";
@@ -564,6 +583,43 @@ void updatePump(float dt) {
   if (target == 0 && pumpSpeedActual < 1.0f) pumpSpeedActual = 0;
   if (fabsf(target - pumpSpeedActual) < 0.5f) pumpSpeedActual = target;
   ledcWrite(PUMP_PIN, (int)roundf(pumpSpeedActual * 255.0f / 100.0f));
+}
+
+// ===== Servo barrier (GPIO13, 50 Hz LEDC, no library) =====
+// Pulse: 0 deg = 500 us, 90 deg = 1500 us, 180 deg = 2500 us.
+// 16-bit duty at 50 Hz (20000 us period): duty = pulse/20000*65535.
+uint32_t servoDutyForDeg(float deg) {
+  float pulseUs = 500.0f + constrain(deg, 0.0f, 180.0f) * (2000.0f / 180.0f);
+  return (uint32_t)roundf(pulseUs / 20000.0f * 65535.0f);
+}
+void servoWriteDeg(float deg) {
+  if (fabsf(deg - servoLastWrittenDeg) <= 0.5f) return;  // anti-jitter
+  servoLastWrittenDeg = deg;
+  ledcWrite(SERVO_PIN, servoDutyForDeg(deg));
+}
+void updateServo() {
+  static unsigned long lastMs = 0;
+  unsigned long now = millis();
+  float dt = lastMs ? (now - lastMs) / 1000.0f : 0.0f;
+  lastMs = now;
+  if (servoSweepActive) {
+    const float sweepAngles[4] = {0.0f, 90.0f, 180.0f, 90.0f};
+    servoTargetDeg = sweepAngles[servoSweepStage];
+    if ((fabsf(servoDeg - servoTargetDeg) < 1.0f && now - servoSweepStageMs > 400) ||
+        now - servoSweepStageMs > 3000) {
+      servoSweepStage++;
+      servoSweepStageMs = now;
+      if (servoSweepStage >= 4) servoSweepActive = false;
+    }
+  } else if (now < servoManualUntilMs) {
+    servoTargetDeg = servoManualDeg;
+  } else {
+    servoTargetDeg = barrierClosed ? servoClosedDeg : servoOpenDeg;
+  }
+  float maxStep = 90.0f * dt;  // 90 deg/sec, non-blocking
+  if (servoDeg < servoTargetDeg) servoDeg = min(servoDeg + maxStep, servoTargetDeg);
+  else if (servoDeg > servoTargetDeg) servoDeg = max(servoDeg - maxStep, servoTargetDeg);
+  servoWriteDeg(servoDeg);
 }
 
 String pageHtml() {
@@ -755,6 +811,14 @@ the virtual rain. Safety cutoff at 11 cm / FAULT, resumes below 10 cm.</p>
 <button class='ok' onclick="send('/override?o=auto')">AUTO</button>
 <button onclick="send('/override?o=open')">Force OPEN</button>
 <button class='danger' onclick="send('/override?o=closed')">Force CLOSED</button>
+<h3>Servo barrier (GPIO13)</h3>
+<p class='sensorAutoNote' id='servoStatus'>Servo —°</p>
+<button class='ok' onclick="servoTestOpen()">Test OPEN</button>
+<button class='danger' onclick="servoTestClosed()">Test CLOSED</button>
+<button class='grey' onclick="send('/servo?sweep=1')">Sweep test</button>
+<p class='cap'>Wiring: signal → D13 · servo red → external 5V supply ·
+brown/black → GND common with ESP32. Never power servo from ESP32 3V3.
+No relay needed. Test moves return to barrier control after 10 s.</p>
 </div>
 <div class='card'><h3>Event log</h3><div id='log'></div></div>
 </div>
@@ -799,6 +863,13 @@ tank level, electrodes, barrier, LEDs and ML readout all follow the board in rea
 <p class='cap' id='simOledStatus'>OLED: checking…</p>
 <p class='cap'>D23 is signal only → transistor/MOSFET/relay, pump on
 separate 5V + flyback diode. OLED: VCC 3V3 · GND · SCL D22 · SDA D21.</p>
+<h3>Servo barrier (GPIO13)</h3>
+<p class='sensorAutoNote' id='simServoStatus'>Servo —°</p>
+<button class='ok' onclick="servoTestOpen()">Test OPEN</button>
+<button class='danger' onclick="servoTestClosed()">Test CLOSED</button>
+<button class='grey' onclick="send('/servo?sweep=1')">Sweep test</button>
+<p class='cap'>Signal D13 · red → external 5V · brown → GND common with
+ESP32 · never ESP32 3V3 · no relay needed.</p>
 </div>
 </div></div>
 <p class='sub'>Critical 10 cm · barrier reopens below 6 cm · rain/flow simulated ·
@@ -811,6 +882,8 @@ function send(u){fetch(u);}
 function scenario(s){send('/scenario?s='+s);synced=false;}
 function sensorMode(a){send('/sensorauto?v='+a);}
 function pumpModeSet(m){send('/pump?m='+m);}
+function servoTestOpen(){send('/servo?deg='+(latestStatus?latestStatus.servoOpen:90));}
+function servoTestClosed(){send('/servo?deg='+(latestStatus?latestStatus.servoClosed:0));}
 function pumpSpeedSet(v){$('pumpSpeedVal').textContent=v;
 $('simPumpSpeedVal').textContent=v;$('pumpSpeed').value=v;
 $('simPumpSpeed').value=v;send('/pumpspeed?v='+v);}
@@ -1049,7 +1122,11 @@ $('pumpSpeedVal').textContent=s.pumpManualSpeed;
 $('simPumpSpeedVal').textContent=s.pumpManualSpeed;}
 let otxt=s.oledPresent?('OLED: detected '+s.oledAddr+' ✓'):
 'OLED: not detected — check SDA21/SCL22 wiring';
-$('oledStatus').textContent=otxt;$('simOledStatus').textContent=otxt;}}
+$('oledStatus').textContent=otxt;$('simOledStatus').textContent=otxt;
+if(s.servoDeg!==undefined){let stxt='Servo '+s.servoDeg.toFixed(0)+'° → target '+
+s.servoTarget.toFixed(0)+'° (open '+s.servoOpen.toFixed(0)+'° / closed '+
+s.servoClosed.toFixed(0)+'°)';
+$('servoStatus').textContent=stxt;$('simServoStatus').textContent=stxt;}}}
 function rr(x,a,b,w,h,r){x.beginPath();x.moveTo(a+r,b);x.arcTo(a+w,b,a+w,b+h,r);
 x.arcTo(a+w,b+h,a,b+h,r);x.arcTo(a,b+h,a,b,r);x.arcTo(a,b,a+w,b,r);x.closePath();}
 function simFrame(now){simRaf=0;if(!simVisible)return;
@@ -1336,6 +1413,29 @@ void handlePumpSpeed() {
     pumpManualSpeed = constrain(server.arg("v").toInt(), 0, 100);
   server.send(200, "text/plain", "ok");
 }
+void handleServo() {
+  if (server.hasArg("sweep")) {
+    servoSweepActive = true;
+    servoSweepStage = 0;
+    servoSweepStageMs = millis();
+    servoManualUntilMs = 0;
+  } else if (server.hasArg("deg")) {
+    servoSweepActive = false;
+    servoManualDeg = constrain(server.arg("deg").toFloat(), 0.0f, 180.0f);
+    servoManualUntilMs = millis() + 10000;  // test 10 s, then barrier control
+  }
+  server.send(200, "text/plain", "ok");
+}
+void handleServoOpen() {
+  if (server.hasArg("v"))
+    servoOpenDeg = constrain(server.arg("v").toFloat(), 0.0f, 180.0f);
+  server.send(200, "text/plain", "ok");
+}
+void handleServoClosed() {
+  if (server.hasArg("v"))
+    servoClosedDeg = constrain(server.arg("v").toFloat(), 0.0f, 180.0f);
+  server.send(200, "text/plain", "ok");
+}
 void handleReset() {
   peakCm = levelCm;
   dangerMillis = 0;
@@ -1350,6 +1450,11 @@ void setup() {
   digitalWrite(PUMP_PIN, LOW);       // pump OFF at boot, always
   ledcAttach(PUMP_PIN, 20000, 8);    // 20 kHz PWM signal to driver
   ledcWrite(PUMP_PIN, 0);
+  pinMode(SERVO_PIN, OUTPUT);
+  digitalWrite(SERVO_PIN, LOW);
+  ledcAttach(SERVO_PIN, 50, 16);     // servo: 50 Hz, 16-bit duty
+  servoDeg = servoTargetDeg = servoOpenDeg;
+  servoWriteDeg(servoDeg);
   oledInit();                        // optional; absent OLED is fine
   pinMode(COMMON_PIN, OUTPUT);
   digitalWrite(COMMON_PIN, LOW);
@@ -1386,6 +1491,9 @@ void setup() {
   server.on("/reset", handleReset);
   server.on("/pump", handlePump);
   server.on("/pumpspeed", handlePumpSpeed);
+  server.on("/servo", handleServo);
+  server.on("/servoopen", handleServoOpen);
+  server.on("/servoclosed", handleServoClosed);
   server.begin();
 
   for (int i = 0; i < 3; i++) {
@@ -1429,6 +1537,7 @@ void loop() {
 #endif
   server.handleClient();
   tick();
+  updateServo();
   driveLeds();
   oledUpdate();
 #if CLOUD_ENABLED
