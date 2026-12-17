@@ -210,7 +210,7 @@
 </style>
 </head>
 <body data-state="SAFE"><div style="position:sticky;top:0;z-index:99;display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:center;padding:10px;background:#0b2239;color:#fff;font-family:system-ui,sans-serif">
-<b>🌊 FloodGuard AI</b><span style="opacity:.85">This page is the simulator. For the LIVE ESP32 dashboard (same Wi-Fi as board):</span>
+<b>🌊 FloodGuard AI</b><span id="liveStatus" style="opacity:.95">Connecting to Supabase live readings…</span>
 <a href="http://floodguard.local" style="background:#22c55e;color:#fff;padding:8px 14px;border-radius:99px;text-decoration:none;font-weight:700">Open live dashboard · floodguard.local</a>
 <a href="http://192.168.4.1" style="background:#2563eb;color:#fff;padding:8px 14px;border-radius:99px;text-decoration:none;font-weight:700">ESP32 hotspot · 192.168.4.1</a>
 <a href="https://github.com/Tanish9869bit/FloodGuard-AI" style="color:#93c5fd">GitHub repo</a></div>
@@ -1383,6 +1383,28 @@
     log("CLOUD","info", state.cloudOn ? "Cloud logging resumed (simulated)." : "Cloud logging paused — ESP32 keeps deciding offline.");
     renderAll();
   });
+
+
+  /* ---------- LIVE Supabase sync ---------- */
+  var SB_URL="https://xasbferybtyosvpynfzq.supabase.co";
+  var SB_KEY="sb_publishable_ZUMSrpMujJjsJeKLueCB_A_Kbwt75Tx";
+  function sbPoll(){
+    fetch(SB_URL+"/rest/v1/readings?select=created_at,level_cm,rain_mm_hr,blockage_pct,ml_status,ml_minutes,barrier,mode&order=created_at.desc&limit=1",
+      {headers:{apikey:SB_KEY,Authorization:"Bearer "+SB_KEY}})
+    .then(function(r){return r.json();})
+    .then(function(rows){
+      var el=document.getElementById("liveStatus"); if(!rows||!rows.length){if(el)el.textContent="Supabase: no readings yet";return;}
+      var d=rows[0], age=Math.max(0,(Date.now()-new Date(d.created_at).getTime())/1000);
+      state.level=+d.level_cm; if(state.level>state.peak)state.peak=state.level;
+      setRainBlock(Math.round(+d.rain_mm_hr),Math.round(+d.blockage_pct));
+      $("levelSlider").value=state.level; $("levelOut").textContent=state.level.toFixed(1)+" cm";
+      if(d.mode==="electrode")state.sensor="elec";
+      var ago=age<90?Math.round(age)+"s ago":Math.round(age/60)+" min ago";
+      if(el)el.innerHTML=(age<120?"🟢 <b>LIVE from ESP32 via Supabase</b>":"🟡 Last ESP32 reading")+" · "+d.ml_status+" · level "+(+d.level_cm).toFixed(2)+" cm · ML "+(+d.ml_minutes).toFixed(1)+" min to critical · barrier "+d.barrier+" · "+ago;
+      renderAll();
+    }).catch(function(){var el=document.getElementById("liveStatus");if(el)el.textContent="Supabase connection failed — simulator mode";});
+  }
+  sbPoll(); setInterval(sbPoll,5000);
 
   /* ---------- main loop: 60fps scene, throttled panels ---------- */
   log("START","info","FloodGuard simulator running — normal rain, barrier AUTO.");
