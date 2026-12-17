@@ -1,5 +1,9 @@
 # 🌊 FloodGuard AI
 
+## ▶️ Open the dashboard
+
+**[Launch FloodGuard AI Simulator](https://tanish9869bit.github.io/FloodGuard-AI/)** — runs in your browser, no install. For the live ESP32 dashboard, join the same Wi-Fi as the board and open `http://floodguard.local`, or join the **Tanish-ESP32** hotspot and open `http://192.168.4.1`.
+
 **Predictive flash-flood detection & autonomous access control** — a scale-model
 prototype that senses rising water, predicts flood risk with an on-device ML
 model, closes a barrier automatically, and logs every reading to the cloud.
