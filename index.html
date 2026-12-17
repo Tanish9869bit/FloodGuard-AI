@@ -464,8 +464,8 @@
         </svg>
 
         <div class="scene-foot">
-          <span class="led-note"><span class="led-dot red" id="ledRedNote"></span> Red LED · D18 <b id="ledRedState">OFF</b></span>
-          <span class="led-note"><span class="led-dot green" id="ledGreenNote"></span> Green LED · D19 <b id="ledGreenState">ON</b></span>
+          <span class="led-note"><span class="led-dot red" id="ledRedNote"></span> Red LED · D19 <b id="ledRedState">OFF</b></span>
+          <span class="led-note"><span class="led-dot green" id="ledGreenNote"></span> Green LED · D18 <b id="ledGreenState">ON</b></span>
           <span id="decisionNote"><b>Decision:</b> risk low — barrier stays open.</span>
         </div>
       </section>
@@ -589,7 +589,7 @@
       <h2>How FloodGuard decides</h2>
       <ol>
         <li><b>Sense.</b> Stainless electrodes at 2/4/6/8/10 cm read the real water level; an estimator interpolates between electrodes for rate of rise.</li>
-        <li><b>Predict.</b> A decision tree running on the ESP32 scores level, rate of rise, virtual rain, blockage and drain flow — and estimates minutes to the 10 cm critical level.</li>
+        <li><b>Predict.</b> A neural network (MLP 12→32→32) running on the ESP32 scores level, rate of rise, virtual rain, blockage and drain flow — and estimates minutes to the 10 cm critical level.</li>
         <li><b>Act early.</b> At DANGER (risk ≥ 70) the servo barrier closes <em>before</em> water reaches critical — try Flash flood and watch it close around 5 cm.</li>
         <li><b>Reopen safely.</b> Hysteresis: the barrier only reopens once risk is SAFE <em>and</em> level is under 6 cm, so it never flaps at the threshold.</li>
         <li><b>Fail safe.</b> A sensor fault closes the barrier and double-blinks both LEDs — unknown water is treated as dangerous water.</li>
@@ -605,15 +605,15 @@
         <tr><td>Electrode 8 cm</td><td>GPIO 26</td></tr>
         <tr><td>Electrode 10 cm</td><td>GPIO 27</td></tr>
         <tr><td>Common rod (pulsed)</td><td>GPIO 14</td></tr>
-        <tr><td>Red LED</td><td>D18</td></tr>
-        <tr><td>Green LED</td><td>D19</td></tr>
+        <tr><td>Red LED</td><td>D19</td></tr>
+        <tr><td>Green LED</td><td>D18</td></tr>
       </table>
       <p class="muted" style="margin-top:10px">Each electrode drives a BC547 transistor; the common rod is pulsed to limit corrosion. Tap water only — RO water won't conduct well enough.</p>
     </section>
     <section class="card">
       <h2>Model card — say it honestly</h2>
-      <p>Trained on a <b>12,000-row physics-based synthetic dataset</b> for the 30 × 20 cm tank: inputs are water level, rate of rise, virtual rain, blockage % and simulated drain flow; outputs are SAFE / WATCH / DANGER plus minutes to critical.</p>
-      <p>The ESP32 decision tree scored <b>96.4% on held-out synthetic data</b>. That is a simulation result, not a field result — real accuracy comes from electrode-mode readings logged to Supabase and retraining on them.</p>
+      <p>Stream-trained on <b>100,000,000 physics-based synthetic samples</b> for the 30 × 20 cm tank: inputs are water level, rate of rise, virtual rain, blockage % and simulated drain flow; outputs are SAFE / WATCH / DANGER plus minutes to critical.</p>
+      <p>The ESP32 neural network scored <b>98.31% on held-out synthetic data</b>. That is a simulation result, not a field result — real accuracy comes from electrode-mode readings logged to Supabase and retraining on them.</p>
       <p class="muted">Rain and drain flow are simulated by design in this version; water level is the real, measured signal.</p>
     </section>
   </div>
