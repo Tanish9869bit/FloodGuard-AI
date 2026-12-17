@@ -632,66 +632,140 @@ String pageHtml() {
 <!DOCTYPE html><html><head><meta charset='utf-8'>
 <meta name='viewport' content='width=device-width, initial-scale=1'>
 <title>FloodGuard AI — Scientific Dashboard</title><style>
+:root{--bg:#d7e5ec;--panel:#f4f8fa;--panel2:#e4eef3;--ink:#10222e;--muted:#4d6575;
+--line:#b4c9d4;--accent:#0e7c9c;--water:#1b9bc4;--safe:#1d9e62;--watch:#d98a06;
+--danger:#d63a2f;--fault:#8b46c7;--chip:#fff;--shadow:0 12px 30px rgba(16,52,72,.16);
+--state:var(--safe)}
+@media(prefers-color-scheme:dark){:root{--bg:#06121b;--panel:#0d212f;--panel2:#12303f;
+--ink:#e6f2f7;--muted:#93b2c2;--line:#224657;--accent:#35b6d9;--water:#27a8cf;
+--safe:#2ecc7f;--watch:#f2a93b;--danger:#ff5a4d;--fault:#c084fc;--chip:#14303f;
+--shadow:0 14px 32px rgba(0,0,0,.5)}}
 *{box-sizing:border-box}
-body{font-family:system-ui,sans-serif;background:#070d12;color:#e6f0f5;margin:0 auto;padding:18px 26px;text-align:center;max-width:1540px;min-width:1024px;
-background-image:linear-gradient(#0d1822 1px,transparent 1px),linear-gradient(90deg,#0d1822 1px,transparent 1px);background-size:28px 28px}
-h1{font-size:34px;margin:4px 0 0;letter-spacing:.5px}
-h3{margin:4px 0 10px;font-size:15px;letter-spacing:2px;text-transform:uppercase;color:#7dd3fc}
-.sub{color:#8fa6b3;margin:2px 0 10px;font-size:13px}
-.mono,b,.ppct,#log{font-family:ui-monospace,Menlo,Consolas,monospace}
-.card{background:rgba(16,27,37,.94);border:1px solid #1e3446;border-radius:16px;padding:18px;margin:0;box-shadow:0 6px 24px rgba(0,0,0,.45)}
-.wrap{display:grid;grid-template-columns:repeat(12,1fr);gap:16px;align-items:start;text-align:center}
+body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--ink);
+background:radial-gradient(1100px 520px at 85% -10%,rgba(14,124,156,.16),transparent 60%),
+radial-gradient(900px 500px at -10% 0%,rgba(27,155,196,.12),transparent 55%),var(--bg);
+margin:0 auto;padding:18px 26px 34px;text-align:center;max-width:1540px;min-width:1024px;
+transition:background .6s}
+body[data-state=WATCH]{--state:var(--watch)}body[data-state=DANGER]{--state:var(--danger)}
+body[data-state=FAULT]{--state:var(--fault)}
+h1{font-size:36px;margin:4px 0 0;font-weight:800;letter-spacing:-.02em}
+h3{margin:14px 0 8px;font-size:13px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.card>h3:first-child{margin-top:0;color:var(--accent)}
+.sub{color:var(--muted);margin:4px 0 10px;font-size:13.5px}
+.mono,b,.ppct,#log,.stat b{font-family:ui-monospace,Menlo,Consolas,monospace;
+font-variant-numeric:tabular-nums}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;
+padding:18px;margin:0;box-shadow:var(--shadow);transition:border-color .35s,box-shadow .35s}
+body[data-state=DANGER] .card{border-color:rgba(214,58,47,.45)}
+body[data-state=WATCH] .card{border-color:rgba(217,138,6,.45)}
+.wrap{display:grid;grid-template-columns:repeat(12,1fr);gap:16px;align-items:start}
 .wrap>.card:nth-child(1){grid-column:span 7;grid-row:span 2}
-.wrap>.card:nth-child(2){grid-column:span 5}
-.wrap>.card:nth-child(3){grid-column:span 5}
-.wrap>.card:nth-child(4){grid-column:span 4}
-.wrap>.card:nth-child(5){grid-column:span 4}
-.wrap>.card:nth-child(6){grid-column:span 4}
+.wrap>.card:nth-child(2),.wrap>.card:nth-child(3){grid-column:span 5}
+.wrap>.card:nth-child(4),.wrap>.card:nth-child(5),.wrap>.card:nth-child(6){grid-column:span 4}
 .wrap>.card:nth-child(7){grid-column:span 12}
-@media(max-width:1100px){body{min-width:0}.wrap>.card{grid-column:span 12!important}}
-#status{font-size:40px;font-weight:800;letter-spacing:2px}
-#level{font-size:19px;color:#cfe3ee}
+@media(max-width:1100px){body{min-width:0;padding:14px}.wrap>.card{grid-column:span 12!important}
+.simctl{grid-template-columns:1fr!important}.tabbtn{min-width:0;flex:1}}
+#status{display:inline-flex;align-items:center;gap:10px;font-size:30px;font-weight:800;
+letter-spacing:.04em;color:#fff;background:var(--state);border-radius:999px;
+padding:8px 30px 8px 22px;transition:background .35s,box-shadow .35s}
+#status::before{content:'';width:14px;height:14px;border-radius:50%;background:#fff;
+animation:pulseDot 1.6s ease-in-out infinite}
+@keyframes pulseDot{0%,100%{transform:scale(1);opacity:.95}50%{transform:scale(1.35);opacity:.6}}
+body[data-state=WATCH] #status{animation:pillPulse 1.4s ease-out infinite}
+body[data-state=DANGER] #status{box-shadow:0 0 22px rgba(214,58,47,.55);
+animation:pillPulse .9s ease-out infinite}
+body[data-state=FAULT] #status{box-shadow:0 0 22px rgba(139,70,199,.55)}
+@keyframes pillPulse{0%{box-shadow:0 0 0 0 rgba(214,58,47,.45)}
+100%{box-shadow:0 0 0 16px rgba(214,58,47,0)}}
+#level{font-size:19px;margin-top:8px;font-family:ui-monospace,monospace;
+font-variant-numeric:tabular-nums}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}
 @media(min-width:520px){.grid3{grid-template-columns:1fr 1fr 1fr}}
-.stat{background:#0a141d;border:1px solid #18303f;border-radius:12px;padding:9px 6px}
-.stat b{display:block;font-size:17px;color:#eaf6ff}
-.stat span{color:#7e97a6;font-size:10px;letter-spacing:.6px}
-.stat i{display:block;color:#55707f;font-size:10px;font-style:normal;margin-top:2px}
-input[type=range]{width:100%;height:34px;accent-color:#0ea5e9}
-button{background:#2563eb;color:#fff;border:0;border-radius:12px;padding:12px 10px;margin:4px;font-size:15px;min-width:118px;cursor:pointer}
-.warn{background:#b45309}.danger{background:#b91c1c}.ok{background:#0f766e}.grey{background:#374151}
-#log{text-align:left;font-size:12px;color:#b9cbd6;max-height:130px;overflow:auto;line-height:1.6}
-canvas{width:100%;background:#08121a;border:1px solid #18303f;border-radius:12px}
+.stat{background:var(--chip);border:1px solid var(--line);border-radius:14px;
+padding:10px 6px;transition:border-color .3s,transform .2s}
+.stat:hover{transform:translateY(-1px)}
+.stat b{display:block;font-size:17px}
+.stat span{color:var(--muted);font-size:10px;letter-spacing:.06em;font-weight:700}
+.stat i{display:block;color:var(--muted);font-size:10px;font-style:normal;margin-top:2px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:8px;
+border-radius:99px;margin:14px 0;cursor:pointer;outline:none;
+background:linear-gradient(90deg,var(--accent) var(--fill,50%),var(--panel2) var(--fill,50%));
+transition:opacity .25s}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;
+border-radius:50%;background:#fff;border:2px solid var(--accent);
+box-shadow:0 2px 8px rgba(16,52,72,.3);transition:transform .15s}
+input[type=range]::-webkit-slider-thumb:hover{transform:scale(1.18)}
+input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;
+background:#fff;border:2px solid var(--accent)}
+button{background:var(--chip);color:var(--ink);border:1px solid var(--line);
+border-radius:11px;padding:11px 12px;margin:4px;font-size:14.5px;font-weight:600;
+min-width:118px;cursor:pointer;transition:border-color .15s,background .15s,
+transform .15s,box-shadow .15s,color .15s}
+button:hover{transform:translateY(-2px);border-color:var(--accent);
+box-shadow:0 6px 14px rgba(16,52,72,.16)}
+button:active{transform:translateY(0) scale(.97)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.warn{border-color:var(--watch);color:var(--watch)}
+.danger{border-color:var(--danger);color:var(--danger)}
+.ok{border-color:var(--safe);color:var(--safe)}
+.grey{color:var(--muted)}
+#log{text-align:left;font-size:12.5px;max-height:150px;overflow:auto;line-height:1.6}
+#log div{padding:5px 2px;border-bottom:1px dashed var(--line);
+animation:logIn .45s cubic-bezier(.2,.9,.3,1)}
+@keyframes logIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+canvas{width:100%;background:#0b1c28;border:1px solid var(--line);border-radius:14px;
+box-shadow:inset 0 0 0 1px rgba(255,255,255,.03)}
 #chart{height:320px}#nn{height:270px}
-.dot{display:inline-block;width:36px;height:36px;line-height:36px;border-radius:50%;background:#0a141d;
-border:1px solid #24455a;color:#8fa6b3;margin:3px;font-size:12px;font-weight:700}
-.dot.wet{background:#0284c7;color:#fff;box-shadow:0 0 14px #0284c7}
-.prow{display:flex;align-items:center;gap:8px;margin:6px 0;text-align:left}
+.dot{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;
+border-radius:50%;background:var(--chip);border:1px solid var(--line);color:var(--muted);
+margin:8px 3px 2px;font-size:12px;font-weight:700;font-family:ui-monospace,monospace;
+transition:background .25s,color .25s,box-shadow .25s,transform .25s}
+.dot.wet{background:var(--water);color:#fff;border-color:var(--water);
+box-shadow:0 0 16px var(--water);transform:scale(1.08);
+animation:bulbPulse 1.5s ease-in-out infinite}
+@keyframes bulbPulse{0%,100%{box-shadow:0 0 8px var(--water)}
+50%{box-shadow:0 0 20px var(--water)}}
+.prow{display:flex;align-items:center;gap:8px;margin:7px 0;text-align:left}
 .prow label{width:64px;font-size:12px;font-weight:700}
-.pbar{flex:1;background:#0a141d;border-radius:8px;height:16px;overflow:hidden}
-.pfill{height:100%;width:0%;transition:width .4s}
-.ppct{width:54px;text-align:right;font-size:13px}
-.feat{text-align:left;font-size:12px;color:#9fb8c6;line-height:1.75}
-.cap{font-size:11px;color:#6d8797;margin:6px 0 0}
-.tabs{display:flex;gap:10px;justify-content:center;margin:8px 0 16px}
-.tabbtn{background:#0a141d;border:1px solid #24455a;color:#9fb8c6;border-radius:999px;
-padding:11px 30px;font-size:16px;font-weight:700;min-width:230px}
-.tabbtn.active{background:#0369a1;color:#fff;border-color:#38bdf8;box-shadow:0 0 18px rgba(56,189,248,.45)}
+.pbar{flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:99px;
+height:16px;overflow:hidden;position:relative}
+.pfill{height:100%;width:0%;border-radius:99px;position:relative;overflow:hidden;
+transition:width .12s linear}
+.pfill::after{content:'';position:absolute;inset:0;
+background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.45) 50%,transparent 70%);
+animation:shimmer 1.8s linear infinite}
+@keyframes shimmer{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+.ppct{width:58px;text-align:right;font-size:13px}
+.feat{text-align:left;font-size:12px;color:var(--muted);line-height:1.75}
+.cap{font-size:11.5px;color:var(--muted);margin:6px 0 0;line-height:1.5}
+.tabs{display:flex;gap:8px;justify-content:center;margin:10px auto 16px;
+background:var(--panel);border:1px solid var(--line);border-radius:999px;
+padding:5px;width:fit-content;box-shadow:var(--shadow)}
+.tabbtn{background:transparent;border:1px solid transparent;color:var(--muted);
+border-radius:999px;padding:11px 30px;font-size:16px;font-weight:700;min-width:230px;margin:0}
+.tabbtn:hover{transform:none;box-shadow:none;color:var(--ink)}
+.tabbtn.active{background:var(--accent);color:#fff;border-color:var(--accent);
+box-shadow:0 6px 16px rgba(14,124,156,.4)}
 #simSection{display:none;text-align:center}
-#simCanvas{width:100%;height:auto;background:#08121a}
-.simbar{display:flex;gap:14px;align-items:center;justify-content:space-between;margin:0 0 10px;
-font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px}
-#fps{color:#4ade80;font-weight:800;font-size:18px}
-#syncInfo{color:#7dd3fc}
-.simctl{display:grid;grid-template-columns:1.25fr 1.45fr .9fr;gap:16px;margin-top:14px;text-align:left}
-.simctl .card{padding:14px}
-.simctl h3{font-size:12px}
-.modebtn{background:#0a141d;border:1px solid #24455a;color:#9fb8c6;min-width:150px}
-.modebtn.activeMode{background:#0369a1;color:#fff;border-color:#38bdf8;
-box-shadow:0 0 14px rgba(56,189,248,.45)}
-.sensorAutoNote{color:#7dd3fc;font-size:12px;min-height:16px}
-@media(max-width:1100px){.simctl{grid-template-columns:1fr}}
-</style></head><body>
+.tabfade{animation:tabIn .38s cubic-bezier(.2,.9,.3,1)}
+@keyframes tabIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+#simCanvas{width:100%;height:auto}
+.simbar{display:flex;gap:14px;align-items:center;justify-content:space-between;
+margin:0 0 10px;font-family:ui-monospace,monospace;font-size:14px;flex-wrap:wrap;
+background:var(--panel);border:1px solid var(--line);border-radius:14px;
+padding:10px 16px;box-shadow:var(--shadow)}
+#fps{color:var(--safe);font-weight:800;font-size:18px}
+#syncInfo{color:var(--accent)}
+.simctl{display:grid;grid-template-columns:1.25fr 1.45fr .9fr;gap:16px;
+margin-top:14px;text-align:left}
+.simctl .card{padding:14px}.simctl h3{font-size:12px}
+.modebtn{background:var(--chip);border:1px solid var(--line);color:var(--muted);min-width:140px}
+.modebtn.activeMode{background:var(--accent);color:#fff;border-color:var(--accent);
+box-shadow:0 6px 16px rgba(14,124,156,.35)}
+.sensorAutoNote{color:var(--accent);font-size:12.5px;min-height:16px}
+@media(prefers-reduced-motion:reduce){
+*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body data-state='SAFE'>
 <h1>🌊 FloodGuard AI</h1>
 <p class='sub'>Scientific telemetry · 30×20 cm scale-model tank · critical level 10 cm<br>
 Electrodes (real) + virtual rain/flow (simulated) + on-device neural network</p>
@@ -699,7 +773,7 @@ Electrodes (real) + virtual rain/flow (simulated) + on-device neural network</p>
 <button class='tabbtn active' id='tabDash' onclick="showTab('dash')">📊 Dashboard</button>
 <button class='tabbtn' id='tabSim' onclick="showTab('sim')">🌊 Virtual Simulator</button>
 </div>
-<div class='wrap'>
+<div class='wrap' id='dashSection'>
 
 <div class='card'><h3>Hydrology — live state</h3>
 <div id='status'>SAFE</div><div id='level'>Level — cm</div>
@@ -882,7 +956,11 @@ scale-model prototype, not a certified public-road safety system</p>
 <script>
 let lastStatus='',synced=false,samples=0,phase=0;
 let latestStatus=null,lastPollAt=0;
-const $=id=>document.getElementById(id);
+const _ec={};const $=id=>_ec[id]||(_ec[id]=document.getElementById(id));
+const REDUCED=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function paintSlider(el){if(!el)return;let pc=(el.value-el.min)/(el.max-el.min)*100;
+el.style.setProperty('--fill',pc+'%');}
+function paintAllSliders(){document.querySelectorAll('input[type=range]').forEach(paintSlider);}
 function send(u){fetch(u);}
 function scenario(s){send('/scenario?s='+s);synced=false;}
 function sensorMode(a){send('/sensorauto?v='+a);}
@@ -891,9 +969,12 @@ function servoTestOpen(){send('/servo?deg='+(latestStatus?latestStatus.servoOpen
 function servoTestClosed(){send('/servo?deg='+(latestStatus?latestStatus.servoClosed:0));}
 function pumpSpeedSet(v){$('pumpSpeedVal').textContent=v;
 $('simPumpSpeedVal').textContent=v;$('pumpSpeed').value=v;
-$('simPumpSpeed').value=v;send('/pumpspeed?v='+v);}
-function logEvent(m){let el=$('log');
-el.innerHTML='<div>'+new Date().toLocaleTimeString()+' · '+m+'</div>'+el.innerHTML;}
+$('simPumpSpeed').value=v;paintSlider($('pumpSpeed'));
+paintSlider($('simPumpSpeed'));send('/pumpspeed?v='+v);}
+function logEvent(m){let el=$('log'),d=document.createElement('div');
+d.textContent=new Date().toLocaleTimeString()+' · '+m;
+el.insertBefore(d,el.firstChild);
+while(el.children.length>40)el.removeChild(el.lastChild);}
 function fmtEta(min){if(!isFinite(min)||min>600)return'—';
 if(min<=0)return'now';if(min<1)return Math.round(min*60)+' s';
 return min>=59.5?'60+ min':min.toFixed(1)+' min';}
@@ -1001,77 +1082,100 @@ x.fillText('INPUT ×12',96,H-6);x.fillText('HIDDEN ×32',225,H-6);
 x.fillText('HIDDEN ×32',345,H-6);x.fillText('SOFTMAX ×3',452,H-6);
 }
 
+// ---- smooth display state: lerp toward /status targets every frame ----
+let T=null,D=null,txtCache={};
+function setTxt(id,v){if(txtCache[id]!==v){txtCache[id]=v;$(id).textContent=v;}}
 async function refresh(){try{let r=await fetch('/status');let s=await r.json();
 latestStatus=s;lastPollAt=performance.now();syncSimControls(s);
-samples++;$('samples').textContent=samples;
-let st=$('status');st.textContent=s.status;
-st.style.color=s.status=='DANGER'?'#ff5a5a':(s.status=='WATCH'?'#fbbf24':
-(s.status=='FAULT'?'#f472b6':'#4ade80'));
-$('level').textContent=s.fault?'Electrode fault — check wiring':
-'Level '+s.level.toFixed(2)+' cm'+(s.mode=='electrode'?
-' (electrode '+s.electrodeCm+' cm)':' (simulated)');
-$('modeLabel').textContent='Mode: '+(s.mode=='electrode'?
+samples++;setTxt('samples',''+samples);
+document.body.dataset.state=s.status;
+setTxt('status',s.status);
+setTxt('modeLabel','Mode: '+(s.mode=='electrode'?
 'ELECTRODES (real conductivity sensing)':'SIMULATION')+
-(s.mode=='simulation'?' · demo speed ×'+s.speed:'');
-for(let i=0;i<5;i++)$('e'+i).className='dot'+(s.electrodes[i]?' wet':'');
-$('barrier').textContent=s.barrier+(s.override!='auto'?' ('+s.override+')':'');
-$('risk').textContent=s.risk;
-$('rate').textContent=(s.rate>=0?'+':'')+s.rate.toFixed(2)+' cm/min';
-$('rateMm').textContent=(s.rate*10>=0?'+':'')+(s.rate*10).toFixed(1)+' mm/min';
-$('tWatch').textContent=fmtEta(etaTo(s,5));
-$('tDanger').textContent=fmtEta(etaTo(s,8.5));
-$('eta').textContent=fmtEta(s.mlMinutes);
-$('peak').textContent=s.peak.toFixed(1)+' cm';
-$('dangerSec').textContent=s.dangerSec+' s';
-// data quality: electrode pattern must be monotone (wet below, dry above)
+(s.mode=='simulation'?' · demo speed ×'+s.speed:''));
+for(let i=0;i<5;i++){let cn='dot'+(s.electrodes[i]?' wet':'');
+if($('e'+i).className!==cn)$('e'+i).className=cn;}
+setTxt('barrier',s.barrier+(s.override!='auto'?' ('+s.override+')':''));
+setTxt('dangerSec',s.dangerSec+' s');
 let mono=true,seenDry=false;
 for(let i=0;i<5;i++){if(!s.electrodes[i])seenDry=true;else if(seenDry)mono=false;}
-$('quality').textContent=s.fault?'FAULT':(mono?'VALID':'CHECK');
-$('quality').style.color=s.fault?'#f472b6':(mono?'#4ade80':'#fbbf24');
-$('qualitySub').textContent=s.mode=='electrode'?
-(mono?'electrode pattern monotone':'non-monotone pattern'):'simulated level source';
-$('cloud').textContent=!s.cloud?'OFF (no config)':
-(!s.wifi?'Wi-Fi connecting':(s.uploadCode==201?'LOGGING ✓':'HTTP '+s.uploadCode));
+setTxt('quality',s.fault?'FAULT':(mono?'VALID':'CHECK'));
+$('quality').style.color=s.fault?'var(--fault)':(mono?'var(--safe)':'var(--watch)');
+setTxt('qualitySub',s.mode=='electrode'?
+(mono?'electrode pattern monotone':'non-monotone pattern'):'simulated level source');
+setTxt('cloud',!s.cloud?'OFF (no config)':
+(!s.wifi?'Wi-Fi connecting':(s.uploadCode==201?'LOGGING ✓':'HTTP '+s.uploadCode)));
 if(s.uptimeSec!==undefined){let u=s.uptimeSec;
-$('uptime').textContent=Math.floor(u/3600)+'h '+Math.floor(u%3600/60)+'m '+(u%60)+'s';
-$('heap').textContent='free heap '+(s.freeHeap/1024).toFixed(0)+' KB';}
-// physics
-let h=s.level/100,vol=0.6*s.level,mass=vol,press=1000*9.81*h;
-$('vol').textContent=vol.toFixed(2)+' L';
-$('mass').textContent=mass.toFixed(2)+' kg';
-$('press').textContent=press.toFixed(0)+' Pa · '+(press/1000).toFixed(2)+' kPa';
-let netMl=(s.inflow-s.drainFlow)*1000/60;
-$('netflow').textContent=(netMl>=0?'+':'')+netMl.toFixed(1)+' mL/s';
-$('flows').textContent=s.inflow.toFixed(2)+' / '+s.drainFlow.toFixed(2)+' L/min';
-$('torr').textContent=Math.sqrt(2*9.81*Math.max(0,h)).toFixed(2)+' m/s';
-$('pe').textContent=(0.5*mass*9.81*h).toFixed(3)+' J';
-$('freeboard').textContent=(10-s.level).toFixed(2)+' cm';
-$('headroom').textContent=Math.max(0,0.6*(10-s.level)).toFixed(2)+' L';
-// ML
-$('ml').textContent=['SAFE','WATCH','DANGER'][s.mlClass];
-let ids=['pSafe','pWatch','pDanger'];
-for(let i=0;i<3;i++){let pct=s.mlProb[i]*100;
-$(ids[i]).style.width=pct.toFixed(1)+'%';
-$(ids[i]+'Pct').textContent=pct.toFixed(1)+'%';}
-$('mlConf').textContent=(s.mlConfidence*100).toFixed(1)+'%';
-$('entropy').textContent=entropy(s.mlProb).toFixed(3)+' bits';
-let sorted=[...s.mlProb].sort((a,b)=>b-a);
-$('margin').textContent=((sorted[0]-sorted[1])*100).toFixed(1)+' pts';
-$('mlEta2').textContent=fmtEta(s.mlMinutes);
-$('mlInfo').textContent='Model card: '+s.mlModel+' · trained on '+
+setTxt('uptime',Math.floor(u/3600)+'h '+Math.floor(u%3600/60)+'m '+(u%60)+'s');
+setTxt('heap','free heap '+(s.freeHeap/1024).toFixed(0)+' KB');}
+setTxt('ml',['SAFE','WATCH','DANGER'][s.mlClass]);
+setTxt('mlInfo','Model card: '+s.mlModel+' · trained on '+
 s.mlSamples.toLocaleString()+' synthetic scale-model samples (simulation data, '+
 'not field data) · held-out synthetic accuracy '+(s.mlAccuracy*100).toFixed(2)+
-'% · synthetic-data accuracy only, not a real-world claim';
-$('mlFeat').textContent='Live input features: level '+s.level.toFixed(2)+
+'% · synthetic-data accuracy only, not a real-world claim');
+setTxt('mlFeat','Live input features: level '+s.level.toFixed(2)+
 ' cm · rate '+s.rate.toFixed(2)+' cm/min · rain '+s.rain+' mm/hr · blockage '+
-s.blockage+'% · drain '+s.drainFlow.toFixed(2)+' L/min → 12 engineered features (left of network)';
+s.blockage+'% · drain '+s.drainFlow.toFixed(2)+' L/min → 12 engineered features (left of network)');
 if(!synced){$('rainSlider').value=s.rain;$('rainVal').textContent=s.rain;
-$('blockSlider').value=s.blockage;$('blockVal').textContent=s.blockage;synced=true;}
-drawChart(s);drawNN(s);
+$('blockSlider').value=s.blockage;$('blockVal').textContent=s.blockage;synced=true;
+paintAllSliders();}
+T={level:s.level,rate:s.rate,risk:s.risk,peak:s.peak,mlMinutes:s.mlMinutes,
+conf:s.mlConfidence,prob:[s.mlProb[0],s.mlProb[1],s.mlProb[2]],
+inflow:s.inflow,drain:s.drainFlow};
+if(!D||REDUCED)D=JSON.parse(JSON.stringify(T));
 if(s.status!=lastStatus){if(lastStatus)logEvent('Status '+lastStatus+' → '+
 s.status+' at '+s.level.toFixed(2)+' cm · ML conf '+(s.mlConfidence*100).toFixed(0)+'%');
 lastStatus=s.status;}
 }catch(e){}}
+let dashRaf=0,dashLastT=0,frameNo=0;
+function dashFrame(now){dashRaf=0;if(simVisible||!latestStatus){
+if(!simVisible)dashRaf=requestAnimationFrame(dashFrame);return;}
+let dt=Math.min(.05,(now-dashLastT)/1000||.016);dashLastT=now;frameNo++;
+let s=latestStatus,k=REDUCED?1:1-Math.exp(-dt*7);
+if(T&&D){for(let f of['level','rate','risk','peak','mlMinutes','conf','inflow','drain'])
+D[f]+=(T[f]-D[f])*k;
+for(let i=0;i<3;i++)D.prob[i]+=(T.prob[i]-D.prob[i])*k;}
+let d=D||{level:s.level,rate:s.rate,risk:s.risk,peak:s.peak,
+mlMinutes:s.mlMinutes,conf:s.mlConfidence,prob:s.mlProb,
+inflow:s.inflow,drain:s.drainFlow};
+setTxt('level',s.fault?'Electrode fault — check wiring':
+'Level '+d.level.toFixed(2)+' cm'+(s.mode=='electrode'?
+' (electrode '+s.electrodeCm+' cm)':' (simulated)'));
+setTxt('risk',''+Math.round(d.risk));
+setTxt('rate',(d.rate>=0?'+':'')+d.rate.toFixed(2)+' cm/min');
+setTxt('rateMm',(d.rate*10>=0?'+':'')+(d.rate*10).toFixed(1)+' mm/min');
+let ds={level:d.level,rate:d.rate};
+setTxt('tWatch',fmtEta(etaTo(ds,5)));
+setTxt('tDanger',fmtEta(etaTo(ds,8.5)));
+setTxt('eta',fmtEta(d.mlMinutes));
+setTxt('peak',d.peak.toFixed(1)+' cm');
+// physics from interpolated level/flows
+let h=d.level/100,vol=0.6*d.level,mass=vol,press=1000*9.81*h;
+setTxt('vol',vol.toFixed(2)+' L');
+setTxt('mass',mass.toFixed(2)+' kg');
+setTxt('press',press.toFixed(0)+' Pa · '+(press/1000).toFixed(2)+' kPa');
+let netMl=(d.inflow-d.drain)*1000/60;
+setTxt('netflow',(netMl>=0?'+':'')+netMl.toFixed(1)+' mL/s');
+setTxt('flows',d.inflow.toFixed(2)+' / '+d.drain.toFixed(2)+' L/min');
+setTxt('torr',Math.sqrt(2*9.81*Math.max(0,h)).toFixed(2)+' m/s');
+setTxt('pe',(0.5*mass*9.81*h).toFixed(3)+' J');
+setTxt('freeboard',(10-d.level).toFixed(2)+' cm');
+setTxt('headroom',Math.max(0,0.6*(10-d.level)).toFixed(2)+' L');
+// ML bars from interpolated probabilities
+let ids=['pSafe','pWatch','pDanger'];
+for(let i=0;i<3;i++){let pct=d.prob[i]*100;
+$(ids[i]).style.width=pct.toFixed(1)+'%';
+setTxt(ids[i]+'Pct',pct.toFixed(1)+'%');}
+setTxt('mlConf',(d.conf*100).toFixed(1)+'%');
+setTxt('entropy',entropy(d.prob).toFixed(3)+' bits');
+let sorted=[...d.prob].sort((a,b)=>b-a);
+setTxt('margin',((sorted[0]-sorted[1])*100).toFixed(1)+' pts');
+setTxt('mlEta2',fmtEta(d.mlMinutes));
+// canvases: chart every frame, neural every 2nd frame (~30fps)
+let vs=Object.assign({},s,{level:d.level,rate:d.rate,mlProb:d.prob});
+drawChart(vs);
+if(frameNo%2==0)drawNN(vs);
+dashRaf=requestAnimationFrame(dashFrame);}
 
 // ===== Virtual Simulator tab (60 FPS, synced to ESP32 /status) =====
 let simVisible=false,simRaf=0,simLastT=0,fpsSmooth=60,fpsShownAt=0;
@@ -1081,20 +1185,32 @@ for(let i=0;i<260;i++)rainDrops.push({x:Math.random()*1400,y:Math.random()*620,
 v:520+Math.random()*380,l:12+Math.random()*16});
 for(let i=0;i<42;i++)bubbles.push({x:Math.random(),y:Math.random(),
 r:1.5+Math.random()*3.5,v:.03+Math.random()*.09,w:Math.random()*7});
+function sizeSimCanvas(){let c=$('simCanvas');
+let dpr=Math.min(1.5,window.devicePixelRatio||1);
+let w=Math.round((c.clientWidth||1400)*dpr);
+w=Math.max(700,Math.min(2100,w));
+if(c.width!==w){c.width=w;c.height=Math.round(w*620/1400);}}
 function showTab(t){simVisible=(t=='sim');
-document.querySelector('.wrap').style.display=simVisible?'none':'grid';
-$('simSection').style.display=simVisible?'block':'none';
+let dash=$('dashSection'),sim=$('simSection');
+dash.style.display=simVisible?'none':'grid';
+sim.style.display=simVisible?'block':'none';
+let shown=simVisible?sim:dash;
+shown.classList.remove('tabfade');void shown.offsetWidth;
+shown.classList.add('tabfade');
 $('tabDash').className='tabbtn'+(simVisible?'':' active');
 $('tabSim').className='tabbtn'+(simVisible?' active':'');
-if(simVisible&&!simRaf){simLastT=performance.now();simRaf=requestAnimationFrame(simFrame);}
-if(!simVisible&&simRaf){cancelAnimationFrame(simRaf);simRaf=0;}}
+if(simVisible){sizeSimCanvas();
+if(dashRaf){cancelAnimationFrame(dashRaf);dashRaf=0;}
+if(!simRaf){simLastT=performance.now();simRaf=requestAnimationFrame(simFrame);}}
+else{if(simRaf){cancelAnimationFrame(simRaf);simRaf=0;}
+if(!dashRaf){dashLastT=performance.now();dashRaf=requestAnimationFrame(dashFrame);}}}
 function simSlider(kind,v){v=+v;
 if(kind=='rain'){$('simRainVal').textContent=v;$('rainSlider').value=v;
 $('rainVal').textContent=v;send('/rain?v='+v);}
 else if(kind=='flow'){$('simFlowVal').textContent=v.toFixed(2);
 $('flowSlider').value=v;$('flowVal').textContent=v.toFixed(2);send('/flow?v='+v);}
 else{$('simBlockVal').textContent=v;$('blockSlider').value=v;
-$('blockVal').textContent=v;send('/blockage?v='+v);}}
+$('blockVal').textContent=v;send('/blockage?v='+v);}paintAllSliders();}
 function syncSimControls(s){
 let ae=document.activeElement;
 if(ae!=$('simRain')){$('simRain').value=s.rain;$('simRainVal').textContent=s.rain;}
@@ -1114,6 +1230,7 @@ let note=s.sensorAuto?
 $('sensorModeLabel').textContent=note;$('simSensorModeLabel').textContent=note;
 ['rainSlider','flowSlider','blockSlider','simRain','simFlow','simBlock']
 .forEach(id=>$(id).style.opacity=s.sensorAuto?'0.65':'1');
+paintAllSliders();
 // pump + OLED sync
 if(s.pumpMode!==undefined){
 document.querySelectorAll('.pumpBtn').forEach(b=>
@@ -1145,6 +1262,7 @@ drawSim(dt);
 simRaf=requestAnimationFrame(simFrame);}
 function drawSim(dt){
 let c=$('simCanvas'),x=c.getContext('2d'),W=1400,H=620;
+x.setTransform(c.width/1400,0,0,c.width/1400,0,0);
 let s=latestStatus||{level:3,status:'SAFE',rate:0,rain:10,blockage:20,inflow:.3,
 drainFlow:.3,barrier:'OPEN',mlClass:0,mlProb:[1,0,0],mlMinutes:60,risk:5,
 mode:'simulation',electrodes:[1,0,0,0,0],cloud:false,uploadCode:0,sensorAuto:false};
@@ -1321,7 +1439,12 @@ x.fillText('flow '+s.drainFlow.toFixed(2)+' L/min · blockage '+s.blockage+
 ' · '+fpsSmooth.toFixed(0)+' FPS',32,92);
 }
 
-setInterval(refresh,500);refresh();logEvent('Dashboard connected · telemetry 2 Hz');
+document.querySelectorAll('input[type=range]').forEach(el=>
+el.addEventListener('input',()=>paintSlider(el)));
+paintAllSliders();
+setInterval(refresh,500);refresh();
+dashLastT=performance.now();dashRaf=requestAnimationFrame(dashFrame);
+logEvent('Dashboard connected · telemetry 2 Hz, smooth 60 fps rendering');
 </script></body></html>
 )HTML");
 }
