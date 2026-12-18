@@ -135,7 +135,7 @@ unsigned long autoNextTargetMs=0, lastMs=0, lastOledMs=0, lastSerialMs=0;
 float inflowLMin=0, drainLMin=0, simRateCmMin=0;
 float levelCm=0, prevLevelCm=0, rateCmMin=0, distCm=-1;
 float mlProb[3]={1,0,0}, mlConfidence=1, mlMinutes=60;
-int mlClass=0; bool sensorOk=false, pumpOn=false;
+int mlClass=0; bool sensorOk=false, pumpOn=false; int pumpSpeed=0;
 float servoAngle=90, servoTarget=90;
 const char* statusName="SAFE";
 float readDistanceCm(){
@@ -181,11 +181,13 @@ void setup(){
 void loop(){
   unsigned long now=millis();
   float dt=(now-lastMs)/1000.0f; if(dt<=0)dt=0.001f; lastMs=now;
-  // Median-of-3 ultrasonic, 15cm mount: level=15-dist
+  // Real HC-SR04 rule (same as physical ESP32): sensor is 15cm above tank bottom.
+  // Water level = 15 - distance. Small distance = water close to sensor = HIGH water.
+  // level <5 SAFE/green, 5-8.5 WATCH/yellow, >=8.5 DANGER/red+buzzer+pump dispatch
   float d1=readDistanceCm(), d2=readDistanceCm(), d3=readDistanceCm();
   float ds[3]={d1,d2,d3};
   for(int i=0;i<3;i++)for(int j=i+1;j<3;j++)if(ds[j]<ds[i]){float t=ds[i];ds[i]=ds[j];ds[j]=t;}
-  distCm=ds[1]; sensorOk=(distCm>0 && distCm<400);
+  distCm=ds[1]; sensorOk=(distCm>=2.0f && distCm<=20.0f);
   if(sensorOk){
     float newLevel=constrain(15.0f-distCm,0.0f,12.0f);
     float instRate=(newLevel-prevLevelCm)/max(dt,0.001f)*60.0f;
@@ -201,8 +203,8 @@ void loop(){
   // Status: ML + hard thresholds (critical 10cm), FAULT fail-safe
   int statusClass;
   if(!sensorOk){statusClass=2; statusName="FAULT";}
-  else if(levelCm>=8.5f||mlClass==2){statusClass=2; statusName="DANGER";}
-  else if(levelCm>=5.0f||mlClass==1){statusClass=1; statusName="WATCH";}
+  else if(levelCm>=8.5f){statusClass=2; statusName="DANGER";}
+  else if(levelCm>=5.0f){statusClass=1; statusName="WATCH";}
   else{statusClass=0; statusName="SAFE";}
   digitalWrite(LED_GREEN,statusClass==0);
   digitalWrite(LED_AMBER,statusClass==1);
@@ -218,24 +220,26 @@ void loop(){
   else if(statusClass==2){ tone(BUZZER,2000,150); }
   else if(statusClass==1){ if(now%2000<150)tone(BUZZER,1500,120); }
   else noTone(BUZZER);
-  // Pump: fills in SAFE/WATCH demo, cutoff >=11 or FAULT/DANGER
-  pumpOn=sensorOk && statusClass<2 && levelCm<11.0f;
-  digitalWrite(PUMP,pumpOn?LOW:HIGH);
+  // Pump dispatch OUT, same as real ESP32: WATCH 50%, DANGER 100%, SAFE/FAULT OFF
+  pumpSpeed=!sensorOk?0:(statusClass==2?100:(statusClass==1?50:0));
+  pumpOn=pumpSpeed>0;
+  // Wokwi motor 5V->motor->D23 inverted: LOW=full ON, HIGH=OFF, PWM between
+  analogWrite(PUMP,255-(pumpSpeed*255/100));
   if(now-lastOledMs>=250){
     lastOledMs=now;
     oled.clearDisplay(); oled.setTextColor(SSD1306_WHITE);
     oled.setTextSize(2); oled.setCursor(0,0); oled.println(statusName);
     oled.setTextSize(1);
-    oled.printf("Level %.1fcm ML %.0f%%\n",levelCm,mlConfidence*100);
+    oled.printf("Dist %.1f Level %.1f\n",distCm,levelCm);
     oled.printf("ETA %.0fmin Rain %.0f\n",mlMinutes,rainMmHr);
     oled.printf("Flow %.2f Block %.0f%%\n",drainLMin,blockagePct);
-    oled.printf("Barrier %s Pump %s\n",servoTarget==0?"CLOSED":"OPEN",pumpOn?"ON":"OFF");
+    oled.printf("Barrier %s Pump %d%%\n",servoTarget==0?"CLOSED":"OPEN",pumpSpeed);
     oled.display();
   }
   if(now-lastSerialMs>=1000){
     lastSerialMs=now;
-    Serial.printf("dist=%.1f level=%.1f rate=%.2f rain=%.0f block=%.0f drain=%.2f ML=%s %.0f%% ETA=%.0fmin barrier=%s pump=%d\n",
-      distCm,levelCm,blendedRate,rainMmHr,blockagePct,drainLMin,statusName,mlConfidence*100,mlMinutes,servoTarget==0?"CLOSED":"OPEN",pumpOn);
+    Serial.printf("dist=%.1f level=%.1f rate=%.2f rain=%.0f block=%.0f drain=%.2f ML=%s %.0f%% ETA=%.0fmin barrier=%s pump=%d%%\n",
+      distCm,levelCm,blendedRate,rainMmHr,blockagePct,drainLMin,statusName,mlConfidence*100,mlMinutes,servoTarget==0?"CLOSED":"OPEN",pumpSpeed);
   }
   delay(50);
 }

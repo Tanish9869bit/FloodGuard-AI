@@ -34,21 +34,21 @@
       "type": "wokwi-servo",
       "id": "servo",
       "top": 130,
-      "left": 1040
+      "left": 1180
     },
     {
       "type": "wokwi-buzzer",
       "id": "buzzer",
       "top": 330,
-      "left": 1060
+      "left": 1180
     },
     {
       "type": "wokwi-dc-motor",
       "id": "pump",
-      "top": 500,
-      "left": 1060,
+      "top": 430,
+      "left": 1180,
       "attrs": {
-        "label": "Water Pump (DC motor)"
+        "label": "PUMP"
       }
     },
     {
@@ -153,8 +153,8 @@
     {
       "type": "wokwi-text",
       "id": "text1",
-      "top": 500,
-      "left": 900,
+      "top": 520,
+      "left": 760,
       "attrs": {
         "text": "BC547 NPN\nBuzzer - -> Collector\nEmitter -> GND\nBase <-1k<- D4"
       }
@@ -163,7 +163,7 @@
       "type": "wokwi-text",
       "id": "text2",
       "top": 620,
-      "left": 960,
+      "left": 900,
       "attrs": {
         "text": "MOSFET / Transistor\nPump - -> Drain\nSource -> GND\nGate <-220<- D23"
       }
@@ -172,7 +172,7 @@
       "type": "wokwi-text",
       "id": "text3",
       "top": 700,
-      "left": 1060,
+      "left": 900,
       "attrs": {
         "text": "1N4007 flyback diode\nacross pump\nstripe -> +5V"
       }
@@ -193,6 +193,25 @@
       "left": 20,
       "attrs": {
         "text": "FloodGuard AI - Wokwi\nESP32 beside breadboard"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "pump_label",
+      "top": 400,
+      "left": 1180,
+      "attrs": {
+        "text": "WATER PUMP\n(dispatch out)"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_pump",
+      "top": 470,
+      "left": 1180,
+      "attrs": {
+        "color": "blue",
+        "label": "PUMP ON"
       }
     }
   ],
@@ -418,6 +437,22 @@
       "bb:bn.25",
       "black",
       []
+    ],
+    [
+      "bb:tp.1",
+      "led_pump:A",
+      "red",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "led_pump:C",
+      "esp:D23",
+      "blue",
+      [
+        "v0"
+      ]
     ]
   ],
   "dependencies": {}
