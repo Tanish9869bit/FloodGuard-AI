@@ -1,0 +1,424 @@
+{
+  "version": 1,
+  "author": "FloodGuard AI - Team Hack Elite",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-esp32-devkit-v1",
+      "id": "esp",
+      "top": 140,
+      "left": 20
+    },
+    {
+      "type": "wokwi-breadboard",
+      "id": "bb",
+      "top": 430,
+      "left": 260
+    },
+    {
+      "type": "wokwi-hc-sr04",
+      "id": "ultra",
+      "top": 20,
+      "left": 320
+    },
+    {
+      "type": "board-ssd1306",
+      "id": "oled",
+      "top": 20,
+      "left": 640,
+      "attrs": {
+        "i2cAddress": "0x3c"
+      }
+    },
+    {
+      "type": "wokwi-servo",
+      "id": "servo",
+      "top": 130,
+      "left": 1040
+    },
+    {
+      "type": "wokwi-buzzer",
+      "id": "buzzer",
+      "top": 330,
+      "left": 1060
+    },
+    {
+      "type": "wokwi-dc-motor",
+      "id": "pump",
+      "top": 500,
+      "left": 1060,
+      "attrs": {
+        "label": "Water Pump (DC motor)"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_green",
+      "top": 360,
+      "left": 360,
+      "attrs": {
+        "color": "green"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_led_green",
+      "top": 430,
+      "left": 350,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_yellow",
+      "top": 360,
+      "left": 500,
+      "attrs": {
+        "color": "yellow"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_led_yellow",
+      "top": 430,
+      "left": 490,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_red",
+      "top": 360,
+      "left": 640,
+      "attrs": {
+        "color": "red"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_led_red",
+      "top": 430,
+      "left": 630,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_echo_1k",
+      "top": 180,
+      "left": 430,
+      "attrs": {
+        "value": "1000"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_echo_2k",
+      "top": 180,
+      "left": 560,
+      "attrs": {
+        "value": "2000"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_buzzer_1k",
+      "top": 430,
+      "left": 800,
+      "attrs": {
+        "value": "1000"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_pump_220",
+      "top": 430,
+      "left": 930,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "text0",
+      "top": 10,
+      "left": 960,
+      "attrs": {
+        "text": "EXTERNAL 5V SUPPLY\n+ -> red rail (VIN)\n- -> GND rail (common)"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "text1",
+      "top": 500,
+      "left": 900,
+      "attrs": {
+        "text": "BC547 NPN\nBuzzer - -> Collector\nEmitter -> GND\nBase <-1k<- D4"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "text2",
+      "top": 620,
+      "left": 960,
+      "attrs": {
+        "text": "MOSFET / Transistor\nPump - -> Drain\nSource -> GND\nGate <-220<- D23"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "text3",
+      "top": 700,
+      "left": 1060,
+      "attrs": {
+        "text": "1N4007 flyback diode\nacross pump\nstripe -> +5V"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "text4",
+      "top": 250,
+      "left": 960,
+      "attrs": {
+        "text": "1000uF capacitor\nacross servo 5V/GND\n+ -> 5V, - -> GND"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "text5",
+      "top": 20,
+      "left": 20,
+      "attrs": {
+        "text": "FloodGuard AI - Wokwi\nESP32 beside breadboard"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "esp:TX0",
+      "$serialMonitor:RX",
+      "",
+      []
+    ],
+    [
+      "esp:RX0",
+      "$serialMonitor:TX",
+      "",
+      []
+    ],
+    [
+      "esp:VIN",
+      "bb:tp.1",
+      "red",
+      []
+    ],
+    [
+      "esp:GND.2",
+      "bb:tn.1",
+      "black",
+      []
+    ],
+    [
+      "bb:tp.2",
+      "bb:bp.2",
+      "red",
+      []
+    ],
+    [
+      "bb:tn.2",
+      "bb:bn.2",
+      "black",
+      []
+    ],
+    [
+      "ultra:VCC",
+      "esp:VIN",
+      "red",
+      []
+    ],
+    [
+      "ultra:GND",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "ultra:TRIG",
+      "esp:D25",
+      "green",
+      []
+    ],
+    [
+      "ultra:ECHO",
+      "r_echo_1k:1",
+      "orange",
+      []
+    ],
+    [
+      "r_echo_1k:2",
+      "esp:D26",
+      "orange",
+      []
+    ],
+    [
+      "r_echo_1k:2",
+      "r_echo_2k:1",
+      "orange",
+      []
+    ],
+    [
+      "r_echo_2k:2",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "oled:VCC",
+      "esp:3V3",
+      "red",
+      []
+    ],
+    [
+      "oled:GND",
+      "esp:GND.1",
+      "black",
+      []
+    ],
+    [
+      "oled:SDA",
+      "esp:D21",
+      "purple",
+      []
+    ],
+    [
+      "oled:SCL",
+      "esp:D22",
+      "blue",
+      []
+    ],
+    [
+      "esp:D18",
+      "r_led_green:1",
+      "green",
+      []
+    ],
+    [
+      "r_led_green:2",
+      "led_green:A",
+      "green",
+      []
+    ],
+    [
+      "led_green:C",
+      "esp:GND.2",
+      "black",
+      []
+    ],
+    [
+      "esp:D2",
+      "r_led_yellow:1",
+      "yellow",
+      []
+    ],
+    [
+      "r_led_yellow:2",
+      "led_yellow:A",
+      "yellow",
+      []
+    ],
+    [
+      "led_yellow:C",
+      "esp:GND.2",
+      "black",
+      []
+    ],
+    [
+      "esp:D19",
+      "r_led_red:1",
+      "red",
+      []
+    ],
+    [
+      "r_led_red:2",
+      "led_red:A",
+      "red",
+      []
+    ],
+    [
+      "led_red:C",
+      "esp:GND.2",
+      "black",
+      []
+    ],
+    [
+      "servo:V+",
+      "bb:tp.10",
+      "red",
+      []
+    ],
+    [
+      "servo:GND",
+      "bb:tn.10",
+      "black",
+      []
+    ],
+    [
+      "servo:PWM",
+      "esp:D13",
+      "orange",
+      []
+    ],
+    [
+      "esp:D4",
+      "r_buzzer_1k:1",
+      "pink",
+      []
+    ],
+    [
+      "r_buzzer_1k:2",
+      "buzzer:2",
+      "pink",
+      []
+    ],
+    [
+      "buzzer:1",
+      "esp:GND.2",
+      "black",
+      []
+    ],
+    [
+      "pump:1",
+      "bb:tp.20",
+      "red",
+      []
+    ],
+    [
+      "pump:2",
+      "r_pump_220:1",
+      "blue",
+      []
+    ],
+    [
+      "r_pump_220:2",
+      "esp:D23",
+      "blue",
+      []
+    ],
+    [
+      "bb:tp.25",
+      "bb:bp.25",
+      "red",
+      []
+    ],
+    [
+      "bb:tn.25",
+      "bb:bn.25",
+      "black",
+      []
+    ]
+  ],
+  "dependencies": {}
+}
