@@ -111,7 +111,7 @@ unsigned long lastUploadMs = 0;
 bool oledPresent = false;
 uint8_t oledAddr = 0;
 unsigned long lastOledMs = 0;
-String pumpMode = "off";             // off | on | auto (follow rain)
+String pumpMode = "auto";            // off | on | auto (dispatch out at DANGER)
 int pumpManualSpeed = 60;            // % for manual ON
 float pumpSpeedActual = 0;           // % actually driven (smoothed)
 bool pumpCutoff = false;             // overflow/fault safety cutoff
@@ -615,21 +615,22 @@ void oledUpdate() {
 }
 
 // ===== 5V pump control (GPIO23 PWM signal -> driver stage) =====
-// AUTO: speed follows rain (rain<5 off, else 35-100% so the pump
-// actually starts). Safety cutoff: level>=11 cm or FAULT forces the
-// pump off (overflow protection); resumes below 10 cm, fault clear.
+// AUTO dispatch: pump removes water OUT of chamber/underpass.
+// DANGER (level>=8.5cm) = 100%, WATCH (level>=5cm) = 50%, else OFF.
+// FAULT forces OFF (unknown level). No high-level cutoff: high level
+// is exactly when dispatch must run.
 float pumpTargetSpeed() {
   if (pumpCutoff) return 0;
   if (pumpMode == "on") return pumpManualSpeed;
   if (pumpMode == "auto") {
-    if (rainMmHr < 5) return 0;
-    return 35.0f + 65.0f * constrain((rainMmHr - 5) / 105.0f, 0.0f, 1.0f);
+    if (levelCm >= 8.5f) return 100.0f;
+    if (levelCm >= 5.0f) return 50.0f;
+    return 0;
   }
   return 0;
 }
 void updatePump(float dt) {
-  if (levelCm >= 11.0f || statusName() == "FAULT") pumpCutoff = true;
-  else if (pumpCutoff && levelCm < 10.0f) pumpCutoff = false;
+  pumpCutoff = (statusName() == "FAULT");
   float target = pumpTargetSpeed();
   pumpSpeedActual += (target - pumpSpeedActual) * (1.0f - expf(-dt * 2.0f));
   if (target == 0 && pumpSpeedActual < 1.0f) pumpSpeedActual = 0;
@@ -923,7 +924,7 @@ Dots = level marks 2/4/6/8/10 cm derived from ultrasonic level.</p>
 <h3>Water pump (5V, GPIO23 signal)</h3>
 <button class='modebtn pumpBtn' data-m='off' onclick="pumpModeSet('off')">OFF</button>
 <button class='modebtn pumpBtn' data-m='on' onclick="pumpModeSet('on')">ON</button>
-<button class='modebtn pumpBtn' data-m='auto' onclick="pumpModeSet('auto')">AUTO follow rain</button>
+<button class='modebtn pumpBtn' data-m='auto' onclick="pumpModeSet('auto')">AUTO dispatch out</button>
 <p class='sensorAutoNote' id='pumpStatus'>Pump OFF</p>
 <h3>Pump speed (manual): <span id='pumpSpeedVal'>60</span>%</h3>
 <input id='pumpSpeed' type='range' min='0' max='100' value='60'
@@ -932,7 +933,7 @@ Dots = level marks 2/4/6/8/10 cm derived from ultrasonic level.</p>
 <p class='cap'>Wiring: OLED VCC→3V3 GND→GND SCL→D22 SDA→D21 ·
 Pump: D23 signal → transistor/MOSFET/relay driver, pump on separate
 5V supply + flyback diode — never power the pump from GPIO23.
-AUTO pump + AUTO sensors: pump physically creates inflow matching
+AUTO pump dispatches water OUT at DANGER. AUTO sensors: virtual inflow matching
 the virtual rain. Safety cutoff at 11 cm / FAULT, resumes below 10 cm.</p>
 <h3>Demo speed (simulation time)</h3>
 <button class='grey' onclick="send('/speed?v=1')">×1 real</button>
@@ -994,7 +995,7 @@ tank level, level marks, barrier, LEDs and ML readout all follow the board in re
 <h3>Water pump (5V, GPIO23)</h3>
 <button class='modebtn pumpBtn' data-m='off' onclick="pumpModeSet('off')">OFF</button>
 <button class='modebtn pumpBtn' data-m='on' onclick="pumpModeSet('on')">ON</button>
-<button class='modebtn pumpBtn' data-m='auto' onclick="pumpModeSet('auto')">AUTO rain</button>
+<button class='modebtn pumpBtn' data-m='auto' onclick="pumpModeSet('auto')">AUTO dispatch</button>
 <p class='sensorAutoNote' id='simPumpStatus'>Pump OFF</p>
 <h3>Pump speed: <span id='simPumpSpeedVal'>60</span>%</h3>
 <input id='simPumpSpeed' type='range' min='0' max='100' value='60'
