@@ -1,0 +1,10 @@
+<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>FloodGuard Live</title>
+<body style="font-family:system-ui;background:#07131f;color:#fff;text-align:center;padding:24px">
+<h1>🌊 FloodGuard Live</h1><div id=s style="font-size:42px;font-weight:800">—</div>
+<p>Level <b id=l>—</b> cm</p><p>Rain <b id=r>—</b> mm/hr · Blockage <b id=b>—</b>%</p>
+<p>Barrier <b id=bar>—</b></p><small id=t></small>
+<script>
+const U='https://xasbferybtyosvpynfzq.supabase.co/rest/v1/readings?select=*&order=created_at.desc&limit=1',K='sb_publishable_ZUMSrpMujJjsJeKLueCB_A_Kbwt75Tx';
+async function f(){let d=await(await fetch(U,{headers:{apikey:K,Authorization:'Bearer '+K}})).json(),x=d[0];s.textContent=x.ml_status;s.style.color=x.ml_status=='SAFE'?'#2ecc71':x.ml_status=='WATCH'?'#f1c40f':'#e74c3c';l.textContent=x.level_cm;r.textContent=x.rain_mm_hr;b.textContent=x.blockage_pct;bar.textContent=x.barrier;t.textContent='Updated '+new Date(x.created_at).toLocaleTimeString()}
+f();setInterval(f,1000)
+</script>
