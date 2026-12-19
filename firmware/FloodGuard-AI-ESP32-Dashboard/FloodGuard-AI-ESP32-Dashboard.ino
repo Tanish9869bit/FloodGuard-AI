@@ -158,8 +158,9 @@ void setLed(int pin, int brightness) {
 
 String statusName() {
   if (ultrasonicMode && ultrasonicFault) return "FAULT";
-  if (ultrasonicMode && levelCm >= CRITICAL_CM) return "DANGER";
-  return String(floodRiskName(mlClass));
+  if (levelCm > 5.0f) return "DANGER";
+  if (levelCm > 2.0f) return "WATCH";
+  return "SAFE";
 }
 
 int riskScore() {
@@ -382,7 +383,7 @@ void driveLeds() {
   unsigned long t = millis();
   // Sensor fixed 15cm above ground, level = 15 - distance
   if (levelCm > 5.0f) { setLed(RED_PIN,255); setLed(GREEN_PIN,0); }
-  else if (levelCm >= 2.0f) { bool on=(t%600)<300; setLed(RED_PIN,on?255:0); setLed(GREEN_PIN,on?255:0); }
+  else if (levelCm > 2.0f) { bool on=(t%600)<300; setLed(RED_PIN,on?255:0); setLed(GREEN_PIN,on?255:0); }
   else { setLed(RED_PIN,0); setLed(GREEN_PIN,255); } // ~1cm and below
 }
 
@@ -610,7 +611,7 @@ float pumpTargetSpeed() {
   if (pumpMode == "on") return 100.0f;
   if (pumpMode == "auto") {
     String st = statusName();
-    if (levelCm >= 2.0f) return 100.0f; // both blink 2-4cm, red constant >5cm
+    if (levelCm > 2.0f) return 100.0f; // WATCH >2-5cm, DANGER >5cm
     return 0; // SAFE green on, WATCH
   }
   return 0;
