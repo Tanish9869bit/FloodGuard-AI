@@ -2780,6 +2780,6 @@ void loop() {
 <script>
 let syncOn=true;
 document.getElementById('syncToggle').onclick=e=>{syncOn=!syncOn;e.target.textContent='SYNC: '+(syncOn?'ON':'OFF');e.target.style.background=syncOn?'#10b981':'#64748b';};
-setInterval(async()=>{if(!syncOn||typeof state==='undefined')return;try{let r=await fetch('https://xasbferybtyosvpynfzq.supabase.co/rest/v1/readings?select=level_cm,ml_status,barrier,created_at&order=created_at.desc&limit=1',{headers:{apikey:'sb_publishable_ZUMSrpMujJjsJeKLueCB_A_Kbwt75Tx',Authorization:'Bearer sb_publishable_ZUMSrpMujJjsJeKLueCB_A_Kbwt75Tx'}});let d=await r.json();if(d[0]){state.roadLevel=d[0].level_cm;state.mlState=d[0].ml_status;state.distance=13-d[0].level_cm;}}catch(e){}},2000);
+setInterval(async()=>{if(!syncOn||typeof state==='undefined')return;try{let r=await fetch('https://xasbferybtyosvpynfzq.supabase.co/rest/v1/readings?select=level_cm,ml_status,barrier,created_at&order=created_at.desc&limit=1',{headers:{apikey:'sb_publishable_ZUMSrpMujJjsJeKLueCB_A_Kbwt75Tx',Authorization:'Bearer sb_publishable_ZUMSrpMujJjsJeKLueCB_A_Kbwt75Tx'}});let d=await r.json();if(d[0]){state.roadLevel=d[0].level_cm;state.mlState=d[0].ml_status;state.distance=13-d[0].level_cm;}}catch(e){}},500);
 </script></body>
 </html>
