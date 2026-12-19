@@ -619,7 +619,7 @@ void updatePump(float dt) {
   pumpCutoff = false;
   float target = pumpTargetSpeed();
   pumpSpeedActual = target;
-  digitalWrite(PUMP_PIN, target > 0 ? LOW : HIGH); // relay active-LOW: LOW=ON
+  if (target > 0) { pinMode(PUMP_PIN, OUTPUT); digitalWrite(PUMP_PIN, LOW); } else { pinMode(PUMP_PIN, INPUT); } // float=relay OFF, LOW=ON, no transistor
 }
 
 // ===== Servo barrier (GPIO13, 50 Hz LEDC, no library) =====
@@ -1758,8 +1758,7 @@ void setup() {
   Serial.begin(115200);
   ledcAttach(RED_PIN, 5000, 8);
   ledcAttach(GREEN_PIN, 5000, 8);
-  pinMode(PUMP_PIN, OUTPUT);
-  digitalWrite(PUMP_PIN, HIGH);      // relay active-LOW: HIGH = pump OFF at boot
+  pinMode(PUMP_PIN, INPUT); // relay OFF at boot (floating)
   pinMode(SERVO_PIN, OUTPUT);
   digitalWrite(SERVO_PIN, LOW);
   ledcAttach(SERVO_PIN, 50, 16);     // servo: 50 Hz, 16-bit duty
