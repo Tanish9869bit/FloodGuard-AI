@@ -199,7 +199,7 @@ void uploadToSupabase() {
   WiFiClientSecure client;
   client.setInsecure();  // demo: skip cert check. Production: pin root CA.
   HTTPClient http;
-  http.setTimeout(1500);
+  http.setTimeout(800);
   String url = String(SUPABASE_URL) + "/rest/v1/readings";
   if (!http.begin(client, url)) { lastUploadCode = -2; return; }
   // Publishable/anon key goes on apikey header ONLY. Sending the new
@@ -313,7 +313,7 @@ void readUltrasonic() {
   if (!ultrasonicMode) return;  // ping also runs in sim mode for detection hint
   float rawLevel = constrain(SENSOR_HEIGHT_CM - ultrasonicCm, 0.0f, 12.0f);
   if (!ultraLevelInit) { levelCm = rawLevel; ultraLevelInit = true; }
-  else if (fabs(rawLevel-levelCm)>0.02f) levelCm += 0.50f * (rawLevel - levelCm); // stable filter + deadband
+  else if (fabs(rawLevel-levelCm)>0.02f) levelCm = rawLevel; // stable filter + deadband
   levelCm = constrain(levelCm, 0.0f, 12.0f);
   // Measured rate over ~500 ms windows (not per 50 ms ping: too noisy).
   unsigned long now = millis();
@@ -624,7 +624,7 @@ void updatePump(float dt) {
   pumpCutoff = false;
   float target = pumpTargetSpeed();
   static unsigned long pumpChangedMs=0; static float pumpHeld=0;
-  if (target!=pumpHeld && millis()-pumpChangedMs<500) target=pumpHeld; // min 4s on/off, no oscillation
+  if (target!=pumpHeld && millis()-pumpChangedMs<0) target=pumpHeld; // min 4s on/off, no oscillation
   else if (target!=pumpHeld) { pumpHeld=target; pumpChangedMs=millis(); }
   pumpSpeedActual = target;
   if (target > 0) { pinMode(PUMP_PIN, OUTPUT); digitalWrite(PUMP_PIN, LOW); } else { pinMode(PUMP_PIN, INPUT); } // float=relay OFF, LOW=ON, no transistor
@@ -1851,7 +1851,7 @@ WiFi.disconnect(); WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   driveLeds();
   oledUpdate();
 #if CLOUD_ENABLED
-  if (millis() - lastUploadMs >= 1000) {
+  if (millis() - lastUploadMs >= 2000) {
     lastUploadMs = millis();
     uploadToSupabase();
   }
