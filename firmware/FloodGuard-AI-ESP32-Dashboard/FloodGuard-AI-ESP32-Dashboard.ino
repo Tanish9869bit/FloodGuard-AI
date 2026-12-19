@@ -380,23 +380,10 @@ void tick() {
 
 void driveLeds() {
   unsigned long t = millis();
-  String s = statusName();
-  if (s == "FAULT") {
-    unsigned long c = t % 1200;
-    bool on = (c < 140) || (c >= 280 && c < 420);
-    setLed(RED_PIN, on ? 255 : 0);
-    setLed(GREEN_PIN, on ? 255 : 0);
-  } else if (s == "DANGER") {
-    setLed(RED_PIN, (t % 300) < 150 ? 255 : 0);
-    setLed(GREEN_PIN, 0);
-  } else if (s == "WATCH") {
-    bool redTurn = (t % 800) < 400;
-    setLed(RED_PIN, redTurn ? 255 : 0);
-    setLed(GREEN_PIN, redTurn ? 0 : 255);
-  } else {
-    setLed(RED_PIN, 0);
-    setLed(GREEN_PIN, 255);
-  }
+  // Sensor fixed 15cm above ground, level = 15 - distance
+  if (levelCm > 5.0f) { setLed(RED_PIN,255); setLed(GREEN_PIN,0); }
+  else if (levelCm >= 2.0f) { bool on=(t%600)<300; setLed(RED_PIN,on?255:0); setLed(GREEN_PIN,on?255:0); }
+  else { setLed(RED_PIN,0); setLed(GREEN_PIN,255); } // ~1cm and below
 }
 
 String statusJson() {
@@ -623,7 +610,7 @@ float pumpTargetSpeed() {
   if (pumpMode == "on") return 100.0f;
   if (pumpMode == "auto") {
     String st = statusName();
-    if (st == "DANGER" || st == "FAULT") return 100.0f; // red blink / both blink
+    if (levelCm >= 2.0f) return 100.0f; // both blink 2-4cm, red constant >5cm
     return 0; // SAFE green on, WATCH
   }
   return 0;
