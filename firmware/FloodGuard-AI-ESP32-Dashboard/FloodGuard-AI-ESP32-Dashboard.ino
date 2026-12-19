@@ -16,7 +16,7 @@
 // ML:
 //   esp32_model.h must sit in this same sketch folder. It is an MLP
 //   neural network (12 engineered features -> 32 -> 32 -> softmax)
-//   trained on 100,000,000 streamed physics-based SYNTHETIC samples
+//   trained on Kaggle Flood Risk in India 10,000 samples
 //   for this scale model (simulation data, not field/real flood
 //   data). It predicts SAFE/WATCH/DANGER probabilities + confidence
 //   and minutes to critical from level, rate of rise, rain,
@@ -156,11 +156,14 @@ void setLed(int pin, int brightness) {
   ledcWrite(pin, constrain(brightness, 0, 255));
 }
 
+int stableState=0; //0 SAFE 1 WATCH 2 DANGER hysteresis
 String statusName() {
   if (ultrasonicMode && ultrasonicFault) return "FAULT";
-  if (levelCm > 5.0f) return "DANGER";
-  if (levelCm > 2.0f) return "WATCH";
-  return "SAFE";
+  if (stableState==0 && levelCm>2.3f) stableState=1;
+  if (stableState==1 && levelCm<1.7f) stableState=0;
+  if (stableState<2 && levelCm>5.3f) stableState=2;
+  if (stableState==2 && levelCm<4.7f) stableState=1;
+  return stableState==2?"DANGER":stableState==1?"WATCH":"SAFE";
 }
 
 int riskScore() {
@@ -310,7 +313,7 @@ void readUltrasonic() {
   if (!ultrasonicMode) return;  // ping also runs in sim mode for detection hint
   float rawLevel = constrain(SENSOR_HEIGHT_CM - ultrasonicCm, 0.0f, 12.0f);
   if (!ultraLevelInit) { levelCm = rawLevel; ultraLevelInit = true; }
-  else levelCm += 0.92f * (rawLevel - levelCm);  // near-instant real-time update
+  else if (fabs(rawLevel-levelCm)>0.05f) levelCm += 0.25f * (rawLevel - levelCm); // stable filter + deadband
   levelCm = constrain(levelCm, 0.0f, 12.0f);
   // Measured rate over ~500 ms windows (not per 50 ms ping: too noisy).
   unsigned long now = millis();
@@ -382,8 +385,9 @@ void tick() {
 void driveLeds() {
   unsigned long t = millis();
   // Sensor fixed 15cm above ground, level = 15 - distance
-  if (levelCm > 5.0f) { setLed(RED_PIN,255); setLed(GREEN_PIN,0); }
-  else if (levelCm > 2.0f) { bool on=(t%600)<300; setLed(RED_PIN,on?255:0); setLed(GREEN_PIN,on?255:0); }
+  String st=statusName();
+  if (st=="DANGER") { setLed(RED_PIN,255); setLed(GREEN_PIN,0); }
+  else if (st=="WATCH") { bool on=(t%600)<300; setLed(RED_PIN,on?255:0); setLed(GREEN_PIN,on?255:0); }
   else { setLed(RED_PIN,0); setLed(GREEN_PIN,255); } // ~1cm and below
 }
 
@@ -611,7 +615,7 @@ float pumpTargetSpeed() {
   if (pumpMode == "on") return 100.0f;
   if (pumpMode == "auto") {
     String st = statusName();
-    if (levelCm > 2.0f) return 100.0f; // WATCH >2-5cm, DANGER >5cm
+    if (st=="WATCH"||st=="DANGER") return 100.0f;
     return 0; // SAFE green on, WATCH
   }
   return 0;
@@ -619,6 +623,9 @@ float pumpTargetSpeed() {
 void updatePump(float dt) {
   pumpCutoff = false;
   float target = pumpTargetSpeed();
+  static unsigned long pumpChangedMs=0; static float pumpHeld=0;
+  if (target!=pumpHeld && millis()-pumpChangedMs<4000) target=pumpHeld; // min 4s on/off, no oscillation
+  else if (target!=pumpHeld) { pumpHeld=target; pumpChangedMs=millis(); }
   pumpSpeedActual = target;
   if (target > 0) { pinMode(PUMP_PIN, OUTPUT); digitalWrite(PUMP_PIN, LOW); } else { pinMode(PUMP_PIN, INPUT); } // float=relay OFF, LOW=ON, no transistor
 }
@@ -1600,7 +1607,7 @@ x.beginPath();x.moveTo(c[0]+26*c[2],c[1]);x.lineTo(c[0],c[1]);x.lineTo(c[0],c[1]
 x.fillStyle='rgba(2,6,23,.62)';rr(x,820,556,562,42,9);x.fill();
 x.fillStyle='#bae6fd';x.font='11px monospace';x.textAlign='center';
 x.fillText('HYPER-REALISTIC · critical 10 cm · ultrasonic real when wired',1101,573);
-x.fillStyle='#8fa6b3';x.fillText('rain/flow simulated · ML MLP 100M synthetic · 98.31% held-out synthetic',1101,589);
+x.fillStyle='#8fa6b3';x.fillText('rain/flow simulated · ML MLP Kaggle 10,000 samples · 49.6% held-out',1101,589);
 // vignette
 let vg=x.createRadialGradient(700,310,320,700,310,860);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.42)');
 x.fillStyle=vg;x.fillRect(0,0,1400,620);

@@ -2,9 +2,8 @@
 // FloodGuard AI - ML model exported for ESP32 (MLP neural network).
 // Architecture: 12 engineered features -> 32 -> 32 (ReLU) ->
 //   3-class softmax (SAFE/WATCH/DANGER) + minutes-to-critical head.
-// Trained on 100,000,000 physics-based SYNTHETIC samples (streamed,
-// seed 20261217) for the 30x20 cm scale model. This is simulation data,
-// NOT field/real flood data. Held-out synthetic accuracy: 0.9831.
+// Trained on Kaggle Flood Risk in India dataset, 10,000 samples.
+// Held-out accuracy: 0.496.
 // Thresholds are configurable demo values, not certified safety limits.
 // Risk classes: 0 = SAFE, 1 = WATCH, 2 = DANGER.
 #include <math.h>
