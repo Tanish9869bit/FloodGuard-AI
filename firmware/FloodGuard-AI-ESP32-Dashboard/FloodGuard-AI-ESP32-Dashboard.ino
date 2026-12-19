@@ -1778,8 +1778,8 @@ void setup() {
   pinMode(ECHO_PIN, INPUT_PULLDOWN);  // Echo via 1k/2k divider (~3.3V max); pulldown = clean no-echo if unwired
   for (int i = 0; i < HISTORY_SIZE; i++) history[i] = levelCm;
 
-  WiFi.mode(WIFI_AP_STA);  // local hotspot + home Wi-Fi for Supabase
-  WiFi.softAP(AP_SSID, AP_PASSWORD);
+  WiFi.mode(WIFI_STA); WiFi.setSleep(false);  // local hotspot + home Wi-Fi for Supabase
+  // AP off for reliable STA cloud
 #if CLOUD_ENABLED
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   Serial.println("Connecting to home Wi-Fi for Supabase logging...");
@@ -1841,14 +1841,7 @@ void loop() {
     } else {
       Serial.print("Dashboard: http://192.168.4.1 (Tanish-ESP32) | Wi-Fi not connected. Looking for: ");
       Serial.println(WIFI_SSID);
-      int found = WiFi.scanNetworks();
-      Serial.print("Networks ESP32 can see (2.4 GHz only): ");
-      Serial.println(found);
-      for (int i = 0; i < found && i < 15; i++) {
-        Serial.print("  - "); Serial.print(WiFi.SSID(i));
-        Serial.print(" ("); Serial.print(WiFi.RSSI(i)); Serial.println(" dBm)");
-      }
-      WiFi.scanDelete();
+WiFi.disconnect(); WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     }
   }
 #endif
