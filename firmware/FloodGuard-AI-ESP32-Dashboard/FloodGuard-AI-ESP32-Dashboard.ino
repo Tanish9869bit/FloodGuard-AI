@@ -313,7 +313,7 @@ void readUltrasonic() {
   if (!ultrasonicMode) return;  // ping also runs in sim mode for detection hint
   float rawLevel = constrain(SENSOR_HEIGHT_CM - ultrasonicCm, 0.0f, 12.0f);
   if (!ultraLevelInit) { levelCm = rawLevel; ultraLevelInit = true; }
-  else if (fabs(rawLevel-levelCm)>0.05f) levelCm += 0.25f * (rawLevel - levelCm); // stable filter + deadband
+  else if (fabs(rawLevel-levelCm)>0.02f) levelCm += 0.50f * (rawLevel - levelCm); // stable filter + deadband
   levelCm = constrain(levelCm, 0.0f, 12.0f);
   // Measured rate over ~500 ms windows (not per 50 ms ping: too noisy).
   unsigned long now = millis();
