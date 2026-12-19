@@ -199,7 +199,7 @@ void uploadToSupabase() {
   WiFiClientSecure client;
   client.setInsecure();  // demo: skip cert check. Production: pin root CA.
   HTTPClient http;
-  http.setTimeout(3000);
+  http.setTimeout(1500);
   String url = String(SUPABASE_URL) + "/rest/v1/readings";
   if (!http.begin(client, url)) { lastUploadCode = -2; return; }
   // Publishable/anon key goes on apikey header ONLY. Sending the new
@@ -1858,7 +1858,7 @@ void loop() {
   driveLeds();
   oledUpdate();
 #if CLOUD_ENABLED
-  if (millis() - lastUploadMs >= SUPABASE_UPLOAD_INTERVAL_MS) {
+  if (millis() - lastUploadMs >= 1000) {
     lastUploadMs = millis();
     uploadToSupabase();
   }
