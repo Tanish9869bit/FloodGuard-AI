@@ -360,7 +360,7 @@ void tick() {
   }
   updateLevelMarks();
 
-  if (now - lastMlTick >= 100) { // ML 10 Hz, tracks real-time level
+  if (now - lastMlTick >= 20) { // ML 10 Hz, tracks real-time level
     lastMlTick = now;
     mlConfidence = predictFloodRiskProbabilities(
         levelCm, blendedRateCmMin, rainMmHr, blockagePct, drainLMin, mlProb);
@@ -1856,5 +1856,5 @@ WiFi.disconnect(); WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     uploadToSupabase();
   }
 #endif
-  delay(6);
+  
 }
