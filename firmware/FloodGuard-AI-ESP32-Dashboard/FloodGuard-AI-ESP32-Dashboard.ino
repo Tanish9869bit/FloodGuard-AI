@@ -624,7 +624,7 @@ void updatePump(float dt) {
   pumpCutoff = false;
   float target = pumpTargetSpeed();
   static unsigned long pumpChangedMs=0; static float pumpHeld=0;
-  if (target!=pumpHeld && millis()-pumpChangedMs<4000) target=pumpHeld; // min 4s on/off, no oscillation
+  if (target!=pumpHeld && millis()-pumpChangedMs<500) target=pumpHeld; // min 4s on/off, no oscillation
   else if (target!=pumpHeld) { pumpHeld=target; pumpChangedMs=millis(); }
   pumpSpeedActual = target;
   if (target > 0) { pinMode(PUMP_PIN, OUTPUT); digitalWrite(PUMP_PIN, LOW); } else { pinMode(PUMP_PIN, INPUT); } // float=relay OFF, LOW=ON, no transistor
