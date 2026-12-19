@@ -6,7 +6,7 @@
 //     VCC -> 5V rail, GND -> GND rail, Trig -> GPIO25,
 //     Echo -> GPIO26 via 1k/2k divider (Echo 5V -> ~3.3V, compulsory)
 //     Sensor face mounted 15 cm above tank bottom, pointing down.
-//     levelCm = clamp(15 - distanceCm, 0, 12)
+//     levelCm = clamp(13 - distanceCm, 0, 12)
 // SIMULATED (virtual sensors, labelled as such on the page):
 //   Rain sensor slider (mm/hr), flow sensor slider (drain, L/min)
 //   and drain blockage slider (%). MANUAL: sliders set the readings.
@@ -384,7 +384,7 @@ void tick() {
 
 void driveLeds() {
   unsigned long t = millis();
-  // Sensor fixed 15cm above ground, level = 15 - distance
+  // Sensor calibrated 13cm, level = 13 - distance
   String st=statusName();
   if (st=="DANGER") { setLed(RED_PIN,255); setLed(GREEN_PIN,0); }
   else if (st=="WATCH") { bool on=(t%600)<300; setLed(RED_PIN,on?255:0); setLed(GREEN_PIN,on?255:0); }
@@ -833,14 +833,14 @@ Ultrasonic HC-SR04 (real, Trig D25 Echo D26 via 1k/2k divider) + virtual rain/fl
 <p class='sub' id='modeLabel'>Mode: SIMULATION</p>
 <canvas id='chart' width='900' height='320'></canvas>
 <p class='cap'>Hydrograph: level (cm) vs time · dashed = forecast extrapolation at current
-rate-of-rise, shaded cone = growing uncertainty · WATCH ≥5 cm, DANGER ≥8.5 cm,
+rate-of-rise, shaded cone = growing uncertainty · WATCH >2 cm, DANGER >5 cm,
 CRITICAL 10 cm (configurable demo zones for the scale model)</p>
 <div class='grid grid3'>
 <div class='stat'><b id='barrier'>OPEN</b><span>BARRIER</span></div>
 <div class='stat'><b id='risk'>0</b><span>RISK SCORE /100</span></div>
 <div class='stat'><b id='rate'>—</b><span>RATE OF RISE</span><i id='rateMm'>— mm/min</i></div>
-<div class='stat'><b id='tWatch'>—</b><span>TIME TO WATCH (5 cm)</span><i>at current rate</i></div>
-<div class='stat'><b id='tDanger'>—</b><span>TIME TO DANGER (8.5 cm)</span><i>at current rate</i></div>
+<div class='stat'><b id='tWatch'>—</b><span>TIME TO WATCH (2 cm)</span><i>at current rate</i></div>
+<div class='stat'><b id='tDanger'>—</b><span>TIME TO DANGER (5 cm)</span><i>at current rate</i></div>
 <div class='stat'><b id='eta'>—</b><span>ML MIN TO CRITICAL</span><i>neural-network head</i></div>
 <div class='stat'><b id='peak'>—</b><span>PEAK LEVEL</span></div>
 <div class='stat'><b id='dangerSec'>0 s</b><span>TIME IN DANGER</span></div>
@@ -1060,7 +1060,7 @@ x.textAlign='left';x.fillText('cm',2,T+2);
 function thr(cm,col,lab){x.strokeStyle=col;x.setLineDash([5,4]);x.beginPath();
 x.moveTo(L,Y(cm));x.lineTo(L+pw,Y(cm));x.stroke();x.setLineDash([]);
 x.fillStyle=col;x.fillText(lab,L+4,Y(cm)-3);}
-thr(5,'#fbbf24','WATCH 5');thr(8.5,'#ff5a5a','DANGER 8.5');thr(10,'#f472b6','CRITICAL 10');
+thr(2,'#fbbf24','WATCH 2');thr(5,'#ff5a5a','DANGER 5');thr(10,'#f472b6','CRITICAL 10');
 // now divider + static x labels (history = 90 samples x 100 ms = 9 s)
 let nowX=L+histW;
 x.strokeStyle='#2b4a5e';x.beginPath();x.moveTo(nowX,T);x.lineTo(nowX,T+ph);x.stroke();
@@ -1183,7 +1183,7 @@ setTxt('modeLabel','Mode: '+(s.mode=='ultrasonic'||s.mode=='electrode'?
 (s.ultrasonicOk?'':' · ⚠ ultrasonic not detected — check VCC 5V, GND, Trig D25, Echo D26 via 1k/2k divider')
 :'SIMULATION')+(s.mode=='simulation'?' · demo speed ×'+s.speed:''));
 setTxt('luDist',s.ultrasonicOk?s.ultrasonicCm.toFixed(2)+' cm':'no echo');
-setTxt('luLevel',s.mode=='ultrasonic'?s.level.toFixed(2)+' cm':Math.max(0,Math.min(12,15-s.ultrasonicCm)).toFixed(2)+' cm (preview)');
+setTxt('luLevel',s.mode=='ultrasonic'?s.level.toFixed(2)+' cm':Math.max(0,Math.min(12,13-s.ultrasonicCm)).toFixed(2)+' cm (preview)');
 setTxt('luOk',s.ultrasonicOk?'ECHO OK ✓':'NO ECHO ⚠');
 setTxt('luAge','last echo '+(s.lastUltraOkAgeMs>=0?s.lastUltraOkAgeMs+' ms ago':'—')+' · next ping in '+(s.nextUltraInMs||0)+' ms · 20 sensor readings/sec (HC-SR04 max) · 60 FPS live display');
 setTxt('luStatus',s.status);
@@ -1241,7 +1241,7 @@ setTxt('level',s.fault?'Ultrasonic fault — no echo, check wiring':
 'Level '+d.level.toFixed(2)+' cm'+((s.mode=='ultrasonic'||s.mode=='electrode')?
 ' (HC-SR04, '+(s.ultrasonicOk?s.ultrasonicCm.toFixed(1)+' cm to water':'no echo')+')'
 :' (simulated)'));
-if(s.ultrasonicOk&&d.dist>=0){setTxt('luDist',d.dist.toFixed(2)+' cm');setTxt('luLevel',(s.mode=='ultrasonic'?d.level:Math.max(0,Math.min(12,15-d.dist))).toFixed(2)+' cm'+(s.mode=='ultrasonic'?'':' (preview)'));}
+if(s.ultrasonicOk&&d.dist>=0){setTxt('luDist',d.dist.toFixed(2)+' cm');setTxt('luLevel',(s.mode=='ultrasonic'?d.level:Math.max(0,Math.min(12,13-d.dist))).toFixed(2)+' cm'+(s.mode=='ultrasonic'?'':' (preview)'));}
 if(s.nextUltraInMs!==undefined)setTxt('luAge','last echo '+(s.lastUltraOkAgeMs>=0?Math.round(s.lastUltraOkAgeMs+now-lastPollAt)+' ms ago':'—')+' · next ping in '+Math.max(0,Math.round(s.nextUltraInMs-(now-lastPollAt)))+' ms · 20 sensor readings/sec (HC-SR04 max) · '+Math.round(dashFps)+' FPS live display');
 setTxt('risk',''+Math.round(d.risk));
 setTxt('rate',(d.rate>=0?'+':'')+d.rate.toFixed(2)+' cm/min');
