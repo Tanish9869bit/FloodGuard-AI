@@ -620,22 +620,19 @@ void oledUpdate() {
 // FAULT forces OFF (unknown level). No high-level cutoff: high level
 // is exactly when dispatch must run.
 float pumpTargetSpeed() {
-  if (pumpCutoff) return 0;
-  if (pumpMode == "on") return pumpManualSpeed;
+  if (pumpMode == "on") return 100.0f;
   if (pumpMode == "auto") {
-    if (levelCm >= 8.5f) return 100.0f;
-    if (levelCm >= 5.0f) return 50.0f;
-    return 0;
+    String st = statusName();
+    if (st == "DANGER" || st == "FAULT") return 100.0f; // red blink / both blink
+    return 0; // SAFE green on, WATCH
   }
   return 0;
 }
 void updatePump(float dt) {
-  pumpCutoff = (statusName() == "FAULT");
+  pumpCutoff = false;
   float target = pumpTargetSpeed();
-  pumpSpeedActual += (target - pumpSpeedActual) * (1.0f - expf(-dt * 2.0f));
-  if (target == 0 && pumpSpeedActual < 1.0f) pumpSpeedActual = 0;
-  if (fabsf(target - pumpSpeedActual) < 0.5f) pumpSpeedActual = target;
-  ledcWrite(PUMP_PIN, (int)roundf(pumpSpeedActual * 255.0f / 100.0f));
+  pumpSpeedActual = target;
+  digitalWrite(PUMP_PIN, target > 0 ? LOW : HIGH); // relay active-LOW: LOW=ON
 }
 
 // ===== Servo barrier (GPIO13, 50 Hz LEDC, no library) =====
@@ -1775,9 +1772,7 @@ void setup() {
   ledcAttach(RED_PIN, 5000, 8);
   ledcAttach(GREEN_PIN, 5000, 8);
   pinMode(PUMP_PIN, OUTPUT);
-  digitalWrite(PUMP_PIN, LOW);       // pump OFF at boot, always
-  ledcAttach(PUMP_PIN, 20000, 8);    // 20 kHz PWM signal to driver
-  ledcWrite(PUMP_PIN, 0);
+  digitalWrite(PUMP_PIN, HIGH);      // relay active-LOW: HIGH = pump OFF at boot
   pinMode(SERVO_PIN, OUTPUT);
   digitalWrite(SERVO_PIN, LOW);
   ledcAttach(SERVO_PIN, 50, 16);     // servo: 50 Hz, 16-bit duty
