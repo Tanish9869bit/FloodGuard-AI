@@ -2781,5 +2781,35 @@ void loop() {
 let syncOn=true;
 document.getElementById('syncToggle').onclick=e=>{syncOn=!syncOn;e.target.textContent='SYNC: '+(syncOn?'ON':'OFF');e.target.style.background=syncOn?'#10b981':'#64748b';};
 setInterval(async()=>{if(!syncOn||typeof state==='undefined')return;try{let r=await fetch('https://xasbferybtyosvpynfzq.supabase.co/rest/v1/readings?select=level_cm,ml_status,barrier,created_at&order=created_at.desc&limit=1',{headers:{apikey:'sb_publishable_ZUMSrpMujJjsJeKLueCB_A_Kbwt75Tx',Authorization:'Bearer sb_publishable_ZUMSrpMujJjsJeKLueCB_A_Kbwt75Tx'}});let d=await r.json();if(d[0]){state.roadLevel=d[0].level_cm;state.mlState=d[0].ml_status;state.distance=13-d[0].level_cm;}}catch(e){}},500);
+</script><style>
+#phoneBtn{position:fixed;right:16px;bottom:16px;z-index:9999;background:#0ea5e9;color:#fff;border:0;border-radius:999px;padding:14px 18px;font-weight:800;box-shadow:0 10px 30px #0008}
+#phoneWin{position:fixed;right:16px;bottom:76px;z-index:9999;width:min(360px,calc(100vw - 32px));background:linear-gradient(160deg,#07131f,#0b2a3f);color:#fff;border:1px solid #38bdf866;border-radius:28px;padding:22px;box-shadow:0 24px 60px #000a;font-family:system-ui;display:none}
+#phoneWin .live{color:#34d399;font-weight:800;letter-spacing:.12em}
+#phoneWin .status{font-size:48px;font-weight:900;line-height:1;margin:10px 0}
+#phoneWin .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+#phoneWin .card{background:#ffffff14;border-radius:18px;padding:14px}
+#phoneWin .card b{font-size:24px;display:block}
+#phoneWin .bar{height:10px;background:#ffffff22;border-radius:99px;overflow:hidden}
+#phoneWin .fill{height:100%;background:linear-gradient(90deg,#22c55e,#eab308,#ef4444);transition:width .5s}
+</style>
+<button id=phoneBtn>📱 Phone Live</button>
+<div id=phoneWin><div class=live>● LIVE MONITORING</div><div class=status id=pStatus>—</div>
+<div>Water level <b id=pLevel>—</b> cm</div><div class=bar><div class=fill id=pFill style="width:0%"></div></div>
+<div class=grid>
+<div class=card>🌧 Rain<b id=pRain>—</b>mm/hr</div>
+<div class=card>🚧 Barrier<b id=pBarrier>—</b></div>
+<div class=card>🕳 Blockage<b id=pBlock>—</b>%</div>
+<div class=card>🤖 ML Risk<b id=pRisk>—</b></div>
+</div><small id=pTime></small></div>
+<script>
+phoneBtn.onclick=()=>phoneWin.style.display=phoneWin.style.display=='block'?'none':'block';
+if(innerWidth<700)phoneWin.style.display='block';
+const PU='https://xasbferybtyosvpynfzq.supabase.co/rest/v1/readings?select=*&order=created_at.desc&limit=1',PK='sb_publishable_ZUMSrpMujJjsJeKLueCB_A_Kbwt75Tx';
+async function pf(){try{let x=(await(await fetch(PU,{headers:{apikey:PK,Authorization:'Bearer '+PK}})).json())[0];
+pStatus.textContent=x.ml_status;pStatus.style.color=x.ml_status=='SAFE'?'#34d399':x.ml_status=='WATCH'?'#facc15':'#f87171';
+pLevel.textContent=x.level_cm;pFill.style.width=Math.min(100,x.level_cm/6*100)+'%';
+pRain.textContent=x.rain_mm_hr;pBarrier.textContent=x.barrier;pBlock.textContent=x.blockage_pct;pRisk.textContent=x.risk_score;
+pTime.textContent='Updated '+new Date(x.created_at).toLocaleTimeString()}catch(e){}}
+pf();setInterval(pf,1000);
 </script></body>
 </html>
