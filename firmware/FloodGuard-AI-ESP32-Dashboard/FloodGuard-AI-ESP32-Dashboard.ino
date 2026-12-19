@@ -178,7 +178,7 @@ void updateBarrier() {
   if (barrierOverride == "open") { barrierClosed = false; return; }
   if (barrierOverride == "closed") { barrierClosed = true; return; }
   String s = statusName();
-  if (s == "FAULT" || s == "DANGER") { barrierClosed = true; return; }
+  if (s == "FAULT" || s == "DANGER" || s == "WATCH") { barrierClosed = true; return; }
   if (barrierClosed && levelCm < REOPEN_BELOW_CM) barrierClosed = false;
 }
 
