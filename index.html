@@ -577,7 +577,7 @@
               <div class="card-title">On-Device ESP32 Neural Network (12 → 32 → 32 → 3)</div>
               <div class="card-sub">All 1,504 synaptic connections rendered live • Real-time forward-pass pulses</div>
             </div>
-            <span class="brand-badge text-water">Trained on 100,000,000 Synthetic Samples • 98.31% Accuracy</span>
+            <span class="brand-badge text-water">Kaggle Flood Risk in India • 10,000 samples • 49.6% held-out</span>
           </div>
 
           <div class="nn-canvas-wrap">
@@ -742,9 +742,9 @@
               <tr><td style="color:#fff; font-weight:600;">Green Status LED</td><td class="text-safe">D18</td><td>330Ω Series Resistor</td><td>3.3V GPIO</td><td>Solid ON in SAFE; simultaneous blink in WATCH</td></tr>
               <tr><td style="color:#fff; font-weight:600;">Yellow Status LED</td><td class="text-watch">D2</td><td>330Ω Series Resistor</td><td>3.3V GPIO</td><td>Auxiliary status indicator</td></tr>
               <tr><td style="color:#fff; font-weight:600;">Red Status LED</td><td class="text-danger">D19</td><td>330Ω Series Resistor</td><td>3.3V GPIO</td><td>Solid ON in DANGER; simultaneous blink in WATCH</td></tr>
-              <tr><td style="color:#fff; font-weight:600;">SG90 Servo Barrier</td><td class="text-watch">D13</td><td>50Hz PWM Signal</td><td>External 5V</td><td>Opens 90° (SAFE), closes 0° (DANGER / ≥6cm)</td></tr>
+              <tr><td style="color:#fff; font-weight:600;">SG90 Servo Barrier</td><td class="text-watch">D13</td><td>50Hz PWM Signal</td><td>External 5V</td><td>Opens 90° (SAFE), closes 0° (WATCH &amp; DANGER)</td></tr>
               <tr><td style="color:#fff; font-weight:600;">Active Piezo Buzzer</td><td class="text-danger">D4</td><td>1kΩ → BC547 NPN Transistor</td><td>5V</td><td>Audible warning alarm in DANGER state</td></tr>
-              <tr><td style="color:#fff; font-weight:600;">5V Mini Water Pump</td><td class="text-danger">D23 (Signal Only)</td><td>MOSFET / Driver Module (No direct pin!)</td><td>External 5V</td><td>50% WATCH / 100% DANGER road-to-left-basin dispatch</td></tr>
+              <tr><td style="color:#fff; font-weight:600;">5V Mini Water Pump</td><td class="text-danger">D23 (Signal Only)</td><td>Single-channel relay module (No direct pin!)</td><td>External 5V</td><td>Relay ON at WATCH &amp; DANGER, OFF at SAFE — dispatches water out</td></tr>
             </tbody>
           </table>
         </div>
@@ -771,7 +771,7 @@
     (function () {
       'use strict';
 
-      const TANK_HEIGHT_CM = 15.0;
+      const TANK_HEIGHT_CM = 13.0; // calibrated: level = 13 - distance
       const CRITICAL_CM = 10.0;
       const SUPA_INTERVAL = 5.0;
 
@@ -793,7 +793,7 @@
         pumpOverride: false,
         forcedWatch: false,
 
-        distance: 15.0,
+        distance: 13.0,
         rateCmPerMin: 0.0,
         qNetLMin: 0.0,
         mlState: 'SAFE',
@@ -821,6 +821,8 @@
         customSchematicName: null,
         wokwiCodeMode: 'ino',
       };
+      window.__fgState = state;
+      window.__fgSync = { on: true, status: null, barrier: null, at: 0 };
 
       // ===================== COMPONENT METADATA FOR 3D INSPECTOR =====================
       const COMP_INFO = {
@@ -845,7 +847,7 @@
             ['ECHO', 'ESP32 D26', '1kΩ/2kΩ → 3.3V safe'],
             ['GND', 'Common GND', 'Reference ground'],
           ],
-          live: () => `Dist: ${state.distance.toFixed(2)} cm → Level = 15 − dist = ${state.roadLevel.toFixed(2)} cm`
+          live: () => `Dist: ${state.distance.toFixed(2)} cm → Level = 13 − dist = ${state.roadLevel.toFixed(2)} cm`
         },
         pump: {
           title: '5V Mini Submersible Water Pump',
@@ -1734,8 +1736,10 @@
         state.probs.watch = eW / sum;
         state.probs.danger = eD / sum;
 
-        if (lvl >= CRITICAL_CM || (lvl >= 7.8 && rate > 1.2)) state.mlState = 'DANGER';
-        else if (lvl >= 6.0 || state.forcedWatch || (state.rain >= 45 && lvl >= 2.0)) state.mlState = 'WATCH';
+        const sync = window.__fgSync;
+        if (sync && sync.on && sync.status) state.mlState = sync.status; // trust ESP32 exactly
+        else if (lvl > 5.0) state.mlState = 'DANGER';
+        else if (lvl > 2.0 || state.forcedWatch) state.mlState = 'WATCH';
         else state.mlState = 'SAFE';
 
         // Exact Indicator LED Logic (Synchronized everywhere)
@@ -1755,16 +1759,11 @@
         else if (rate > 0.08) state.etaMinutes = (CRITICAL_CM - lvl) / rate;
         else state.etaMinutes = null;
 
-        if (state.drainingMode || state.pumpOverride) {
-          if (state.roadLevel >= 6.0) state.pumpPwm = 100;
-          else if (state.roadLevel > 0.1) state.pumpPwm = 50;
-          else { state.pumpPwm = 0; state.drainingMode = false; }
-        } else {
-          state.pumpPwm = 0;
-        }
+        state.pumpPwm = (state.pumpOverride || state.mlState === 'WATCH' || state.mlState === 'DANGER') ? 100 : 0;
+        state.drainingMode = state.pumpPwm > 0;
 
-        if (lvl >= 6.0 || state.mlState === 'DANGER') state.barrierClosedCmd = true;
-        else if (lvl < 5.5 && state.mlState === 'SAFE') state.barrierClosedCmd = false;
+        if (sync && sync.on && sync.barrier) state.barrierClosedCmd = sync.barrier === 'CLOSED';
+        else state.barrierClosedCmd = state.mlState !== 'SAFE';
         state.targetBarrierAngle = state.barrierClosedCmd ? 0 : 90;
       }
 
@@ -1793,7 +1792,8 @@
         const actualTransfer = state.roadLevel > 0.02 ? Math.min(state.roadLevel, pumpRate * dt) : 0;
 
         state.prevRoadLevel = state.roadLevel;
-        state.roadLevel = Math.max(0.0, Math.min(14.5, state.roadLevel + (rainIn - passiveDrain) * dt - actualTransfer));
+        const synced = window.__fgSync && window.__fgSync.on && window.__fgSync.status;
+        if (!synced) state.roadLevel = Math.max(0.0, Math.min(12.0, state.roadLevel + (rainIn - passiveDrain) * dt - actualTransfer));
         if (state.roadLevel < 0.04 && state.rain === 0) state.roadLevel = 0.0;
 
         if (actualTransfer > 0) state.leftBasinLevel = Math.min(TANK_HEIGHT_CM, state.leftBasinLevel + actualTransfer * 1.12);
@@ -2778,9 +2778,9 @@ void loop() {
   </script>
 <button id="syncToggle" style="position:fixed;top:14px;right:14px;z-index:9999;padding:10px 16px;border-radius:999px;background:#10b981;color:#fff;border:0;font-weight:700">SYNC: ON</button>
 <script>
-let syncOn=true;
-document.getElementById('syncToggle').onclick=e=>{syncOn=!syncOn;e.target.textContent='SYNC: '+(syncOn?'ON':'OFF');e.target.style.background=syncOn?'#10b981':'#64748b';};
-setInterval(async()=>{if(!syncOn||typeof state==='undefined')return;try{let r=await fetch('https://xasbferybtyosvpynfzq.supabase.co/rest/v1/readings?select=level_cm,ml_status,barrier,created_at&order=created_at.desc&limit=1',{headers:{apikey:'sb_publishable_ZUMSrpMujJjsJeKLueCB_A_Kbwt75Tx',Authorization:'Bearer sb_publishable_ZUMSrpMujJjsJeKLueCB_A_Kbwt75Tx'}});let d=await r.json();if(d[0]){state.roadLevel=d[0].level_cm;state.mlState=d[0].ml_status;state.distance=13-d[0].level_cm;}}catch(e){}},500);
+const fgBtn=document.getElementById('syncToggle');
+fgBtn.onclick=e=>{const sy=window.__fgSync||(window.__fgSync={on:true,status:null,barrier:null,at:0});sy.on=!sy.on;e.target.textContent='SYNC: '+(sy.on?'ON':'OFF');e.target.style.background=sy.on?'#10b981':'#64748b';};
+setInterval(async()=>{const st=window.__fgState,sy=window.__fgSync;if(!st||!sy||!sy.on)return;try{let r=await fetch('https://xasbferybtyosvpynfzq.supabase.co/rest/v1/readings?select=level_cm,ml_status,barrier,rain_mm_hr,blockage_pct,created_at&order=created_at.desc&limit=1',{headers:{apikey:'sb_publishable_ZUMSrpMujJjsJeKLueCB_A_Kbwt75Tx',Authorization:'Bearer sb_publishable_ZUMSrpMujJjsJeKLueCB_A_Kbwt75Tx'}});let d=(await r.json())[0];if(d){st.roadLevel=d.level_cm;st.mlState=d.ml_status;st.distance=Math.max(0,13-d.level_cm);if(d.rain_mm_hr!=null)st.rain=d.rain_mm_hr;if(d.blockage_pct!=null)st.blockage=d.blockage_pct;sy.status=d.ml_status;sy.barrier=d.barrier;sy.at=Date.parse(d.created_at);const age=(Date.now()-sy.at)/1000;fgBtn.textContent=age>15?'SYNC: STALE '+Math.round(age)+'s':'SYNC: ON';fgBtn.style.background=age>15?'#d97706':'#10b981';}}catch(e){}},500);
 </script><style>
 #phoneBtn{position:fixed;right:16px;bottom:16px;z-index:9999;background:#0ea5e9;color:#fff;border:0;border-radius:999px;padding:14px 18px;font-weight:800;box-shadow:0 10px 30px #0008}
 #phoneWin{position:fixed;right:16px;bottom:76px;z-index:9999;width:min(360px,calc(100vw - 32px));background:linear-gradient(160deg,#07131f,#0b2a3f);color:#fff;border:1px solid #38bdf866;border-radius:28px;padding:22px;box-shadow:0 24px 60px #000a;font-family:system-ui;display:none}
