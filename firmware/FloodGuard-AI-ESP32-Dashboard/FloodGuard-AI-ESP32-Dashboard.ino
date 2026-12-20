@@ -1846,9 +1846,7 @@ WiFi.disconnect(); WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   }
 #endif
   server.handleClient();
-  tick();
-  updateServo();
-  driveLeds();
+  tick(); updateBarrier(); updatePump(0); updateServo(); driveLeds();
   oledUpdate();
 #if CLOUD_ENABLED
   if (millis() - lastUploadMs >= 2000) {
