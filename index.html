@@ -2793,7 +2793,7 @@ setInterval(async()=>{const st=window.__fgState,sy=window.__fgSync;if(!st||!sy||
 #phoneWin .fill{height:100%;background:linear-gradient(90deg,#22c55e,#eab308,#ef4444);transition:width .5s}
 </style>
 <button id=phoneBtn>📱 Phone Live</button>
-<div id=phoneWin><div class=live>● LIVE MONITORING</div><div class=status id=pStatus>—</div>
+<div id=phoneWin><div class=live id=pLive>● LIVE MONITORING</div><div class=status id=pStatus>—</div>
 <div>Water level <b id=pLevel>—</b> cm</div><div class=bar><div class=fill id=pFill style="width:0%"></div></div>
 <div class=grid>
 <div class=card>🌧 Rain<b id=pRain>—</b>mm/hr</div>
@@ -2809,7 +2809,7 @@ async function pf(){try{let x=(await(await fetch(PU,{headers:{apikey:PK,Authoriz
 pStatus.textContent=x.ml_status;pStatus.style.color=x.ml_status=='SAFE'?'#34d399':x.ml_status=='WATCH'?'#facc15':'#f87171';
 pLevel.textContent=x.level_cm;pFill.style.width=Math.min(100,x.level_cm/6*100)+'%';
 pRain.textContent=x.rain_mm_hr;pBarrier.textContent=x.barrier;pBlock.textContent=x.blockage_pct;pRisk.textContent=x.risk_score;
-pTime.textContent='Updated '+new Date(x.created_at).toLocaleTimeString()}catch(e){}}
+let age=Math.max(0,Math.round((Date.now()-new Date(x.created_at))/1000));let live=age<=15;pLive.textContent=live?'● LIVE MONITORING':'● OFFLINE — ESP32 not sending';pLive.style.color=live?'#34d399':'#f87171';pTime.textContent=(live?'Updated ':'Last data ')+age+' sec ago · '+new Date(x.created_at).toLocaleTimeString()}catch(e){pLive.textContent='● OFFLINE — cannot reach cloud';pLive.style.color='#f87171'}}
 pf();setInterval(pf,1000);
 </script></body>
 </html>
