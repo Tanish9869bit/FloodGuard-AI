@@ -179,7 +179,7 @@ void updateBarrier() {
   if (barrierOverride == "closed") { barrierClosed = true; return; }
   String s = statusName();
   if (s == "FAULT" || s == "DANGER" || s == "WATCH") { barrierClosed = true; return; }
-  if (barrierClosed && levelCm < REOPEN_BELOW_CM) barrierClosed = false;
+  barrierClosed = false;
 }
 
 void updateLevelMarks() {
@@ -661,7 +661,7 @@ void updateServo() {
   } else {
     servoTargetDeg = barrierClosed ? servoClosedDeg : servoOpenDeg;
   }
-  float maxStep = 90.0f * dt;  // 90 deg/sec, non-blocking
+  float maxStep = 1000.0f * dt;  // 90 deg/sec, non-blocking
   if (servoDeg < servoTargetDeg) servoDeg = min(servoDeg + maxStep, servoTargetDeg);
   else if (servoDeg > servoTargetDeg) servoDeg = max(servoDeg - maxStep, servoTargetDeg);
   servoWriteDeg(servoDeg);
